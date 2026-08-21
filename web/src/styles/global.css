@@ -1,0 +1,32 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  background: #f0f2f5;
+}
+
+/* HIS 密集风格：紧凑表格与描述列表 */
+.dense-table .ant-table {
+  font-size: 13px;
+}
+
+.page-title {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.filter-bar .ant-form-item {
+  margin-bottom: 8px;
+  margin-right: 8px;
+}

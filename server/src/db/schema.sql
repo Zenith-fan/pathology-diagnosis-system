@@ -1,0 +1,71 @@
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE,
+  password TEXT NOT NULL,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('技师','初检医师','审核医师','管理员')),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS patients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  gender TEXT NOT NULL CHECK (gender IN ('男','女')),
+  age INTEGER NOT NULL CHECK (age >= 0 AND age <= 150),
+  age_unit TEXT NOT NULL DEFAULT '岁' CHECK (age_unit IN ('岁','月','天')),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_patients_name ON patients(name);
+
+CREATE TABLE IF NOT EXISTS cases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  pathology_no TEXT NOT NULL UNIQUE,
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_type TEXT NOT NULL CHECK (visit_type IN ('住院','门诊')),
+  visit_no TEXT NOT NULL,
+  department TEXT NOT NULL,
+  submitting_doctor TEXT NOT NULL,
+  specimen_type TEXT NOT NULL CHECK (specimen_type IN ('常规石蜡','冰冻切片','细胞学','免疫组化')),
+  body_site TEXT NOT NULL,
+  specimen_count INTEGER NOT NULL DEFAULT 1 CHECK (specimen_count >= 1),
+  clinical_diagnosis TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '待取材' CHECK (status IN ('待取材','待制片','待初诊','待审核','已签发','已作废')),
+  received_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cases_status ON cases(status);
+CREATE INDEX IF NOT EXISTS idx_cases_received_at ON cases(received_at);
+CREATE INDEX IF NOT EXISTS idx_cases_patient_id ON cases(patient_id);
+CREATE INDEX IF NOT EXISTS idx_cases_visit_no ON cases(visit_no);
+
+CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  case_id INTEGER NOT NULL UNIQUE REFERENCES cases(id),
+  gross_description TEXT NOT NULL DEFAULT '',
+  microscopic_description TEXT NOT NULL DEFAULT '',
+  diagnosis TEXT NOT NULL DEFAULT '',
+  remarks TEXT NOT NULL DEFAULT '',
+  diagnosis_category TEXT CHECK (diagnosis_category IN ('恶性','良性','交界性','炎症','其他')),
+  preliminary_by_id INTEGER,
+  preliminary_by_name TEXT NOT NULL DEFAULT '',
+  preliminary_at TEXT,
+  reviewed_by_id INTEGER,
+  reviewed_by_name TEXT NOT NULL DEFAULT '',
+  reviewed_at TEXT,
+  issued_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS case_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  case_id INTEGER NOT NULL REFERENCES cases(id),
+  action TEXT NOT NULL CHECK (action IN ('register','sample','prepare','submit-diagnosis','approve','reject','void','report-save')),
+  from_status TEXT,
+  to_status TEXT NOT NULL,
+  operator_id INTEGER NOT NULL,
+  operator_name TEXT NOT NULL,
+  operator_role TEXT NOT NULL,
+  remark TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_case_events_case_id ON case_events(case_id);

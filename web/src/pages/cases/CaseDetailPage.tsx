@@ -1,0 +1,321 @@
+import { Button, Card, Descriptions, Input, Modal, Skeleton, Space, Tag, Timeline, Typography, Popconfirm } from 'antd';
+import { PrinterOutlined } from '@ant-design/icons';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { fetchCaseDetail, saveReport, transition } from '../../api/cases';
+import ReportForm, { type ReportFormValue } from '../../components/ReportForm';
+import StatusTag from '../../components/StatusTag';
+import { toast } from '../../components/MessageBridge';
+import { useAuth } from '../../stores/auth';
+import { ACTION_DANGER, ACTION_LABEL, EVENT_LABEL, ageText, allowedActions, canEditReport } from '../../constants';
+import type { CaseDetail } from '../../types';
+
+const { Text } = Typography;
+
+const EVENT_COLOR: Record<string, string> = {
+  register: 'blue',
+  sample: 'cyan',
+  prepare: 'geekblue',
+  'submit-diagnosis': 'purple',
+  'report-save': 'gray',
+  approve: 'green',
+  reject: 'red',
+  void: 'red',
+};
+
+function reportToForm(detail: CaseDetail): ReportFormValue {
+  const r = detail.report;
+  return {
+    grossDescription: r.gross_description,
+    microscopicDescription: r.microscopic_description,
+    diagnosis: r.diagnosis,
+    remarks: r.remarks,
+    diagnosisCategory: r.diagnosis_category,
+  };
+}
+
+export default function CaseDetailPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const [detail, setDetail] = useState<CaseDetail | null>(null);
+  const [formValue, setFormValue] = useState<ReportFormValue | null>(null);
+  const [acting, setActing] = useState(false);
+  const [remarkModal, setRemarkModal] = useState<{ action: 'reject' | 'void'; title: string } | null>(null);
+  const [remark, setRemark] = useState('');
+
+  const load = useCallback(() => {
+    if (!id) return;
+    fetchCaseDetail(id).then((d) => {
+      setDetail(d);
+      setFormValue(reportToForm(d));
+    });
+  }, [id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (!detail || !formValue || !user) {
+    return (
+      <Card>
+        <Skeleton active paragraph={{ rows: 8 }} />
+      </Card>
+    );
+  }
+
+  const c = detail.caseRow;
+  const editable = canEditReport(c.status, user.role);
+  const actions = allowedActions(c.status, user.role);
+  const reportPayload = () => ({
+    grossDescription: formValue.grossDescription,
+    microscopicDescription: formValue.microscopicDescription,
+    diagnosis: formValue.diagnosis,
+    remarks: formValue.remarks,
+    diagnosisCategory: formValue.diagnosisCategory,
+  });
+
+  const apply = (next: CaseDetail) => {
+    setDetail(next);
+    setFormValue(reportToForm(next));
+  };
+
+  const doAction = async (action: string, options: { remark?: string } = {}, withReport = false) => {
+    setActing(true);
+    try {
+      const next = await transition(c.id, action, {
+        ...options,
+        ...(withReport ? { report: reportPayload() } : {}),
+      });
+      apply(next);
+      toast().success(`${ACTION_LABEL[action as keyof typeof ACTION_LABEL]}成功，当前状态：${next.caseRow.status}`);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const handleSubmitDiagnosis = async () => {
+    if (!formValue.diagnosis.trim()) {
+      toast().error('提交初诊前必须填写病理诊断');
+      return;
+    }
+    if (!formValue.diagnosisCategory) {
+      toast().error('提交初诊前必须选择诊断分类');
+      return;
+    }
+    await doAction('submit-diagnosis', {}, true);
+  };
+
+  const handleSaveDraft = async () => {
+    setActing(true);
+    try {
+      const next = await saveReport(c.id, reportPayload());
+      apply(next);
+      toast().success('报告草稿已保存');
+    } catch {
+      // 统一错误提示
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const actionButtons: React.ReactNode[] = [];
+  if (editable) {
+    actionButtons.push(
+      <Button key="draft" onClick={handleSaveDraft} loading={acting}>
+        保存草稿
+      </Button>,
+    );
+  }
+  const sampleAction = actions.find((a) => a.action === 'sample');
+  if (sampleAction) {
+    actionButtons.push(
+      <Popconfirm key="sample" title="确认完成取材？" onConfirm={() => doAction('sample')}>
+        <Button type="primary" loading={acting}>
+          {ACTION_LABEL.sample}
+        </Button>
+      </Popconfirm>,
+    );
+  }
+  const prepareAction = actions.find((a) => a.action === 'prepare');
+  if (prepareAction) {
+    actionButtons.push(
+      <Popconfirm key="prepare" title="确认完成制片？" onConfirm={() => doAction('prepare')}>
+        <Button type="primary" loading={acting}>
+          {ACTION_LABEL.prepare}
+        </Button>
+      </Popconfirm>,
+    );
+  }
+  const submitAction = actions.find((a) => a.action === 'submit-diagnosis');
+  if (submitAction) {
+    actionButtons.push(
+      <Button key="submit" type="primary" loading={acting} onClick={handleSubmitDiagnosis}>
+        {ACTION_LABEL['submit-diagnosis']}
+      </Button>,
+    );
+  }
+  const approveAction = actions.find((a) => a.action === 'approve');
+  if (approveAction) {
+    actionButtons.push(
+      <Popconfirm key="approve" title="确认审核签发？签发后报告即可打印。" onConfirm={() => doAction('approve', {}, true)}>
+        <Button type="primary" loading={acting}>
+          {ACTION_LABEL.approve}
+        </Button>
+      </Popconfirm>,
+    );
+  }
+  const rejectAction = actions.find((a) => a.action === 'reject');
+  if (rejectAction) {
+    actionButtons.push(
+      <Button key="reject" danger loading={acting} onClick={() => { setRemarkModal({ action: 'reject', title: '退回初检' }); setRemark(''); }}>
+        {ACTION_LABEL.reject}
+      </Button>,
+    );
+  }
+  const voidAction = actions.find((a) => a.action === 'void');
+  if (voidAction) {
+    actionButtons.push(
+      <Button key="void" danger loading={acting} onClick={() => { setRemarkModal({ action: 'void', title: '作废' }); setRemark(''); }}>
+        {ACTION_LABEL.void}
+      </Button>,
+    );
+  }
+  if (c.status === '已签发') {
+    actionButtons.push(
+      <Button key="print" type="primary" icon={<PrinterOutlined />} onClick={() => window.open(`/print/${c.id}`, '_blank')}>
+        打印报告单
+      </Button>,
+    );
+  }
+
+  return (
+    <div>
+      <Card
+        title={
+          <Space size={12}>
+            <span style={{ fontFamily: 'Consolas, monospace' }}>{c.pathology_no}</span>
+            <StatusTag status={c.status} />
+            <Text type="secondary" style={{ fontWeight: 400 }}>
+              {c.patient_name} · {c.specimen_type}
+            </Text>
+          </Space>
+        }
+        extra={
+          <Button onClick={() => navigate('/cases')}>
+            返回列表
+          </Button>
+        }
+        styles={{ body: { paddingTop: 12 } }}
+      >
+        <Descriptions
+          size="small"
+          bordered
+          column={{ xs: 1, sm: 2, md: 3 }}
+          items={[
+            { key: 'name', label: '姓名', children: <Link to="/patients">{c.patient_name}</Link> },
+            { key: 'gender', label: '性别', children: c.patient_gender },
+            { key: 'age', label: '年龄', children: ageText(c.patient_age, c.patient_age_unit) },
+            { key: 'visit', label: '就诊类型', children: `${c.visit_type} · ${c.visit_no}` },
+            { key: 'dept', label: '送检科室', children: c.department },
+            { key: 'doctor', label: '送检医生', children: c.submitting_doctor },
+            { key: 'type', label: '标本类型', children: <Tag>{c.specimen_type}</Tag> },
+            { key: 'site', label: '取材部位', children: c.body_site },
+            { key: 'count', label: '标本数量', children: `${c.specimen_count} 份` },
+            { key: 'clinical', label: '临床诊断', children: c.clinical_diagnosis || '-' },
+            { key: 'received', label: '接收时间', children: c.received_at },
+            { key: 'updated', label: '最近更新', children: c.updated_at },
+          ]}
+        />
+      </Card>
+
+      <Card
+        title="病理报告"
+        style={{ marginTop: 12 }}
+        styles={{ body: { paddingTop: 12 } }}
+        extra={
+          c.status === '已签发' ? (
+            <Space size={4} style={{ fontSize: 12 }}>
+              <Text type="secondary">初检：</Text>
+              <Text>{detail.report.preliminary_by_name || '-'}</Text>
+              <Text type="secondary">审核：</Text>
+              <Text>{detail.report.reviewed_by_name || '-'}</Text>
+              <Text type="secondary">签发时间：</Text>
+              <Text>{detail.report.issued_at || '-'}</Text>
+            </Space>
+          ) : editable ? (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              可编辑
+            </Text>
+          ) : null
+        }
+      >
+        <ReportForm value={formValue} onChange={setFormValue} readOnly={!editable} />
+        <div style={{ marginTop: 12, borderTop: '1px solid #f0f0f0', paddingTop: 12 }}>
+          {actionButtons.length > 0 ? (
+            <Space wrap>{actionButtons}</Space>
+          ) : (
+            <Text type="secondary">
+              {c.status === '已作废'
+                ? '该病例已作废，不可操作。'
+                : c.status === '已签发'
+                  ? '报告已签发。'
+                  : `当前状态（${c.status}）下您（${user.role}）暂无可执行操作。`}
+            </Text>
+          )}
+        </div>
+      </Card>
+
+      <Card title="流转记录" style={{ marginTop: 12 }} styles={{ body: { paddingTop: 12 } }}>
+        <Timeline
+          mode="left"
+          items={detail.events.map((e) => ({
+            key: e.id,
+            label: <Text type="secondary" style={{ fontSize: 12 }}>{e.created_at}</Text>,
+            color: EVENT_COLOR[e.action] ?? 'blue',
+            children: (
+              <>
+                <Text strong>{EVENT_LABEL[e.action] ?? e.action}</Text>
+                <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                  {e.operator_name}（{e.operator_role}）
+                  {e.from_status ? ` · ${e.from_status} → ${e.to_status}` : ''}
+                </Text>
+                {e.remark && (
+                  <div style={{ fontSize: 12, color: ACTION_DANGER.includes(e.action as never) ? '#cf1322' : '#666' }}>
+                    原因：{e.remark}
+                  </div>
+                )}
+              </>
+            ),
+          }))}
+        />
+      </Card>
+
+      <Modal
+        title={`${remarkModal?.title ?? ''} · ${c.pathology_no}`}
+        open={!!remarkModal}
+        onOk={async () => {
+          if (!remarkModal) return;
+          if (!remark.trim()) {
+            toast().warning(remarkModal.action === 'void' ? '作废必须填写原因' : '退回必须填写原因');
+            return;
+          }
+          const okDone = await doAction(remarkModal.action, { remark: remark.trim() });
+          if (okDone) setRemarkModal(null);
+        }}
+        onCancel={() => setRemarkModal(null)}
+        okText="确认"
+        okButtonProps={{ danger: true }}
+        destroyOnHidden
+      >
+        <div style={{ marginBottom: 8, color: '#888', fontSize: 12 }}>
+          {remarkModal?.action === 'reject' ? '退回后将回到"待初诊"，请填写退回原因（初检医师可见）：' : '作废后不可恢复，请填写作废原因：'}
+        </div>
+        <Input.TextArea rows={3} value={remark} onChange={(e) => setRemark(e.target.value)} maxLength={200} showCount />
+      </Modal>
+    </div>
+  );
+}
