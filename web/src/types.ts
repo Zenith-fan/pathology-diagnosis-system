@@ -11,6 +11,13 @@ export interface User {
   role: Role;
 }
 
+export interface MeUser extends User {
+  gender: '男' | '女' | null;
+  bio: string;
+  avatar: string | null;
+  created_at: string;
+}
+
 export interface Patient {
   id: number;
   name: string;
@@ -52,6 +59,8 @@ export interface Report {
   diagnosis: string;
   remarks: string;
   diagnosis_category: DiagnosisCategory | null;
+  gross_images: string[];
+  micro_images: string[];
   preliminary_by_name: string;
   preliminary_at: string | null;
   reviewed_by_name: string;
@@ -117,4 +126,14 @@ export interface Meta {
 export interface PageResult<T> {
   list: T[];
   total: number;
+}
+
+export interface MyActivity extends CaseEvent {
+  pathology_no: string;
+  case_status: Status;
+}
+
+export interface MyActivities {
+  list: MyActivity[];
+  stats: { total: number; thisMonth: number };
 }

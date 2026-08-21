@@ -110,6 +110,21 @@
   font-size: 12pt;
 }
 
+/* 报告图片：两列网格，随报告一起打印 */
+.report-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 0 2px 8px;
+  page-break-inside: avoid;
+}
+
+.report-images img {
+  width: calc(50% - 3px);
+  border: 1px solid #999;
+  object-fit: cover;
+}
+
 .report-signatures {
   display: flex;
   justify-content: space-between;

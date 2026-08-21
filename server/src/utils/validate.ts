@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ACTIONS, DIAGNOSIS_CATEGORIES, SPECIMEN_TYPES, VISIT_TYPES, AGE_UNITS, GENDERS } from '../domain/enums';
+import { ACTIONS, DIAGNOSIS_CATEGORIES, SELF_REGISTER_ROLES, SPECIMEN_TYPES, VISIT_TYPES, AGE_UNITS, GENDERS } from '../domain/enums';
 
 // domain/enums.ts 补充：性别枚举（schema/表单共用）
 export const genderEnum = z.enum(GENDERS);
@@ -30,16 +30,52 @@ export const createCaseSchema = createCaseBase.refine((v) => v.patientId != null
 
 export const updateCaseSchema = createCaseBase.omit({ patientId: true, newPatient: true });
 
+const imageDataUrl = z
+  .string()
+  .regex(/^data:image\/(png|jpe?g|gif|webp);base64,/, '图片格式不正确')
+  .max(700_000, '单张图片过大');
+
 export const reportSchema = z.object({
   grossDescription: z.string().max(4000).optional(),
   microscopicDescription: z.string().max(4000).optional(),
   diagnosis: z.string().max(2000).optional(),
   remarks: z.string().max(1000).optional(),
   diagnosisCategory: z.enum(DIAGNOSIS_CATEGORIES).nullable().optional(),
+  grossImages: z.array(imageDataUrl).max(6, '肉眼所见最多 6 张图片').optional(),
+  microImages: z.array(imageDataUrl).max(6, '镜下所见最多 6 张图片').optional(),
 });
 
 export const transitionSchema = z.object({
   action: z.enum(ACTIONS),
   remark: z.string().trim().max(200).optional().default(''),
   report: reportSchema.optional(),
+});
+
+export const registerSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .min(3, '用户名至少 3 个字符')
+    .max(30)
+    .regex(/^[A-Za-z0-9_]+$/, '用户名仅限字母、数字、下划线'),
+  password: z.string().min(6, '密码至少 6 位').max(64),
+  name: z.string().trim().min(1, '请填写姓名').max(30),
+  role: z.enum(SELF_REGISTER_ROLES),
+});
+
+export const updateMeSchema = z.object({
+  name: z.string().trim().min(1, '请填写姓名').max(30),
+  gender: genderEnum.nullable().optional(),
+  bio: z.string().trim().max(500).optional(),
+  avatar: z
+    .string()
+    .regex(/^data:image\/(png|jpe?g|gif|webp);base64,/, '头像格式不正确')
+    .max(700_000, '头像图片过大')
+    .nullable()
+    .optional(),
+});
+
+export const changePasswordSchema = z.object({
+  oldPassword: z.string().min(1, '请填写原密码'),
+  newPassword: z.string().min(6, '新密码至少 6 位').max(64),
 });

@@ -2,7 +2,7 @@ import { db } from '../db';
 import { findTransition, type Action, type Status, SPECIMEN_TYPES } from '../domain/enums';
 import { AppError } from '../middleware/error';
 import { fmtDateTime } from '../utils/datetime';
-import type { CaseEventRow, CaseRow, ReqUser, ReportRow } from '../types';
+import type { CaseEventRow, CaseRow, ReportDetailRow, ReqUser, ReportRow } from '../types';
 
 export interface CaseListRow extends CaseRow {
   patient_name: string;
@@ -80,7 +80,7 @@ export function listCases(f: CaseFilters): { list: CaseListRow[]; total: number 
 
 export interface CaseDetail {
   caseRow: CaseListRow;
-  report: ReportRow;
+  report: ReportDetailRow;
   events: CaseEventRow[];
 }
 
@@ -93,7 +93,12 @@ export function getCaseDetail(id: number): CaseDetail {
     )
     .get(id) as CaseListRow | undefined;
   if (!caseRow) throw new AppError(404, '病例不存在');
-  const report = db.prepare('SELECT * FROM reports WHERE case_id = ?').get(id) as ReportRow;
+  const row = db.prepare('SELECT * FROM reports WHERE case_id = ?').get(id) as ReportRow;
+  const report: ReportDetailRow = {
+    ...row,
+    gross_images: JSON.parse(row.gross_images || '[]') as string[],
+    micro_images: JSON.parse(row.micro_images || '[]') as string[],
+  };
   const events = db
     .prepare('SELECT * FROM case_events WHERE case_id = ? ORDER BY created_at ASC, id ASC')
     .all(id) as CaseEventRow[];
@@ -213,6 +218,8 @@ export interface ReportInput {
   diagnosis?: string;
   remarks?: string;
   diagnosisCategory?: string | null;
+  grossImages?: string[];
+  microImages?: string[];
 }
 
 /** 各状态下有权编辑报告的角色（提交初诊/审核时可随流转一并修改） */
@@ -232,7 +239,9 @@ function applyReport(caseId: number, input: ReportInput): void {
        microscopic_description = COALESCE(?, microscopic_description),
        diagnosis = COALESCE(?, diagnosis),
        remarks = COALESCE(?, remarks),
-       diagnosis_category = COALESCE(?, diagnosis_category)
+       diagnosis_category = COALESCE(?, diagnosis_category),
+       gross_images = COALESCE(?, gross_images),
+       micro_images = COALESCE(?, micro_images)
      WHERE case_id = ?`,
   ).run(
     input.grossDescription ?? null,
@@ -240,6 +249,8 @@ function applyReport(caseId: number, input: ReportInput): void {
     input.diagnosis ?? null,
     input.remarks ?? null,
     input.diagnosisCategory ?? null,
+    input.grossImages !== undefined ? JSON.stringify(input.grossImages) : null,
+    input.microImages !== undefined ? JSON.stringify(input.microImages) : null,
     caseId,
   );
 }

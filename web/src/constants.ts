@@ -3,6 +3,8 @@ import type { Action, DiagnosisCategory, Role, SpecimenType, Status } from './ty
 export const STATUSES: Status[] = ['待取材', '待制片', '待初诊', '待审核', '已签发', '已作废'];
 export const SPECIMEN_TYPES: SpecimenType[] = ['常规石蜡', '冰冻切片', '细胞学', '免疫组化'];
 export const DIAGNOSIS_CATEGORIES: DiagnosisCategory[] = ['恶性', '良性', '交界性', '炎症', '其他'];
+/** 与 server domain/enums.ts 同构：可自助注册的角色（无管理员） */
+export const SELF_REGISTER_ROLES: Role[] = ['技师', '初检医师', '审核医师'];
 export const VISIT_TYPES = ['住院', '门诊'] as const;
 export const AGE_UNITS = ['岁', '月', '天'] as const;
 
@@ -75,6 +77,26 @@ export const ACTION_LABEL: Record<Action, string> = {
 };
 
 export const ACTION_DANGER: Action[] = ['reject', 'void'];
+
+/** 事件类型 → 时间线颜色（病例详情/个人中心共用） */
+export const EVENT_COLOR: Record<string, string> = {
+  register: 'blue',
+  sample: 'cyan',
+  prepare: 'geekblue',
+  'submit-diagnosis': 'purple',
+  'report-save': 'gray',
+  approve: 'green',
+  reject: 'red',
+  void: 'red',
+};
+
+/** 角色 → 标签色（顶栏/个人中心共用） */
+export const ROLE_COLOR: Record<string, string> = {
+  技师: 'cyan',
+  初检医师: 'geekblue',
+  审核医师: 'orange',
+  管理员: 'purple',
+};
 
 export const EVENT_LABEL: Record<string, string> = {
   register: '登记送检',

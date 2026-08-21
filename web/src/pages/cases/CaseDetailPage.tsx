@@ -7,21 +7,10 @@ import ReportForm, { type ReportFormValue } from '../../components/ReportForm';
 import StatusTag from '../../components/StatusTag';
 import { toast } from '../../components/MessageBridge';
 import { useAuth } from '../../stores/auth';
-import { ACTION_DANGER, ACTION_LABEL, EVENT_LABEL, ageText, allowedActions, canEditReport } from '../../constants';
+import { ACTION_DANGER, ACTION_LABEL, EVENT_COLOR, EVENT_LABEL, ageText, allowedActions, canEditReport } from '../../constants';
 import type { CaseDetail } from '../../types';
 
 const { Text } = Typography;
-
-const EVENT_COLOR: Record<string, string> = {
-  register: 'blue',
-  sample: 'cyan',
-  prepare: 'geekblue',
-  'submit-diagnosis': 'purple',
-  'report-save': 'gray',
-  approve: 'green',
-  reject: 'red',
-  void: 'red',
-};
 
 function reportToForm(detail: CaseDetail): ReportFormValue {
   const r = detail.report;
@@ -31,6 +20,8 @@ function reportToForm(detail: CaseDetail): ReportFormValue {
     diagnosis: r.diagnosis,
     remarks: r.remarks,
     diagnosisCategory: r.diagnosis_category,
+    grossImages: r.gross_images ?? [],
+    microImages: r.micro_images ?? [],
   };
 }
 
@@ -73,6 +64,8 @@ export default function CaseDetailPage() {
     diagnosis: formValue.diagnosis,
     remarks: formValue.remarks,
     diagnosisCategory: formValue.diagnosisCategory,
+    grossImages: formValue.grossImages,
+    microImages: formValue.microImages,
   });
 
   const apply = (next: CaseDetail) => {

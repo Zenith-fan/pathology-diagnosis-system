@@ -43,6 +43,8 @@ export interface ReportRow {
   diagnosis: string;
   remarks: string;
   diagnosis_category: string | null;
+  gross_images: string; // JSON 数组字符串（dataURL）
+  micro_images: string; // JSON 数组字符串（dataURL）
   preliminary_by_id: number | null;
   preliminary_by_name: string;
   preliminary_at: string | null;
@@ -51,6 +53,12 @@ export interface ReportRow {
   reviewed_at: string | null;
   issued_at: string | null;
 }
+
+/** API 响应中的报告：图片列已解析为数组 */
+export type ReportDetailRow = Omit<ReportRow, 'gross_images' | 'micro_images'> & {
+  gross_images: string[];
+  micro_images: string[];
+};
 
 export interface CaseEventRow {
   id: number;

@@ -4,6 +4,9 @@ CREATE TABLE IF NOT EXISTS users (
   password TEXT NOT NULL,
   name TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('技师','初检医师','审核医师','管理员')),
+  gender TEXT CHECK (gender IN ('男','女')),
+  bio TEXT NOT NULL DEFAULT '',
+  avatar TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -47,6 +50,8 @@ CREATE TABLE IF NOT EXISTS reports (
   diagnosis TEXT NOT NULL DEFAULT '',
   remarks TEXT NOT NULL DEFAULT '',
   diagnosis_category TEXT CHECK (diagnosis_category IN ('恶性','良性','交界性','炎症','其他')),
+  gross_images TEXT NOT NULL DEFAULT '[]',
+  micro_images TEXT NOT NULL DEFAULT '[]',
   preliminary_by_id INTEGER,
   preliminary_by_name TEXT NOT NULL DEFAULT '',
   preliminary_at TEXT,

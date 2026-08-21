@@ -98,11 +98,25 @@ export default function PrintPage() {
             <div className="report-section">
               <div className="section-title">肉眼所见</div>
               <div className="section-body">{r.gross_description || '（未见记录）'}</div>
+              {r.gross_images && r.gross_images.length > 0 && (
+                <div className="report-images">
+                  {r.gross_images.map((src, i) => (
+                    <img key={i} src={src} alt={`肉眼所见图${i + 1}`} />
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="report-section">
               <div className="section-title">镜下所见</div>
               <div className="section-body">{r.microscopic_description || '（未见记录）'}</div>
+              {r.micro_images && r.micro_images.length > 0 && (
+                <div className="report-images">
+                  {r.micro_images.map((src, i) => (
+                    <img key={i} src={src} alt={`镜下所见图${i + 1}`} />
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="report-section diagnosis">

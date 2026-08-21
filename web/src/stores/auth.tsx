@@ -1,14 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { login as apiLogin, me as apiMe } from '../api/auth';
+import { login as apiLogin, me as apiMe, register as apiRegister } from '../api/auth';
 import { getToken, setToken } from '../api/client';
-import type { User } from '../types';
+import type { Role, User } from '../types';
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
   login: (username: string, password: string) => Promise<User>;
+  register: (payload: { username: string; password: string; name: string; role: Role }) => Promise<User>;
+  reload: () => Promise<User | null>;
   logout: () => void;
 }
 
@@ -38,13 +40,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return r.user;
   }, []);
 
+  const register = useCallback(async (payload: { username: string; password: string; name: string; role: Role }) => {
+    const r = await apiRegister(payload);
+    setToken(r.token);
+    setUser(r.user);
+    return r.user;
+  }, []);
+
+  /** 重新拉取当前用户（改姓名后顶栏即时刷新） */
+  const reload = useCallback(async () => {
+    const r = await apiMe();
+    const u = r.user ?? null;
+    setUser(u);
+    return u;
+  }, []);
+
   const logout = useCallback(() => {
     setToken(null);
     setUser(null);
     navigate('/login');
   }, [navigate]);
 
-  return <AuthContext.Provider value={{ user, loading, login, logout }}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={{ user, loading, login, register, reload, logout }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth(): AuthContextValue {

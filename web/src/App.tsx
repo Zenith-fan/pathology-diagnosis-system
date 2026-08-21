@@ -9,6 +9,7 @@ import CaseDetailPage from './pages/cases/CaseDetailPage';
 import PrintPage from './pages/print/PrintPage';
 import PatientListPage from './pages/patients/PatientListPage';
 import StatsPage from './pages/stats/StatsPage';
+import ProfilePage from './pages/ProfilePage';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -44,6 +45,7 @@ export default function App() {
         <Route path="/cases/:id" element={<CaseDetailPage />} />
         <Route path="/patients" element={<PatientListPage />} />
         <Route path="/stats" element={<StatsPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

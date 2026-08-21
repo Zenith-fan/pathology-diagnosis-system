@@ -13,6 +13,7 @@ import { useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../stores/auth';
 import { MessageBridge } from '../components/MessageBridge';
+import { ROLE_COLOR } from '../constants';
 
 const { Header, Sider, Content } = Layout;
 
@@ -22,13 +23,6 @@ const MENU_ITEMS = [
   { key: '/patients', icon: <TeamOutlined />, label: '患者管理' },
   { key: '/stats', icon: <BarChartOutlined />, label: '统计看板' },
 ];
-
-const ROLE_COLOR: Record<string, string> = {
-  技师: 'cyan',
-  初检医师: 'geekblue',
-  审核医师: 'orange',
-  管理员: 'purple',
-};
 
 export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
@@ -89,6 +83,13 @@ export default function AppLayout() {
           <Dropdown
             menu={{
               items: [
+                {
+                  key: 'profile',
+                  icon: <UserOutlined />,
+                  label: '个人中心',
+                  onClick: () => navigate('/profile'),
+                },
+                { type: 'divider' },
                 {
                   key: 'logout',
                   icon: <LogoutOutlined />,
