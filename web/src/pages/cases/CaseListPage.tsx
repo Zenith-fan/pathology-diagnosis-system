@@ -1,4 +1,5 @@
-import { Button, Card, DatePicker, Form, Input, Modal, Select, Space, Table, Tag, Popconfirm } from 'antd';
+import { Button, Card, DatePicker, Form, Input, Modal, Select, Space, Table, Tag, Popconfirm, Tooltip } from 'antd';
+import type { TableColumnsType } from 'antd';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -12,6 +13,9 @@ import type { Action, CaseRow } from '../../types';
 
 const { RangePicker } = DatePicker;
 
+/** 有效状态集（已作废隔离到独立页面） */
+const ACTIVE_STATUSES = STATUSES.filter((s) => s !== '已作废');
+
 interface FilterValues {
   pathologyNo?: string;
   patientName?: string;
@@ -21,7 +25,8 @@ interface FilterValues {
   range?: [Dayjs | null, Dayjs | null] | null;
 }
 
-export default function CaseListPage() {
+/** voided=true 时为「作废病例」视图：仅展示已作废，状态筛选锁定 */
+export default function CaseListPage({ voided = false }: { voided?: boolean }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -43,7 +48,8 @@ export default function CaseListPage() {
         pathologyNo: searchParams.get('pathologyNo') ?? undefined,
         patientName: searchParams.get('patientName') ?? undefined,
         visitNo: searchParams.get('visitNo') ?? undefined,
-        status: searchParams.get('status') ?? undefined,
+        // 作废视图锁定已作废；标本管理默认查全部有效状态（排除已作废）
+        status: voided ? '已作废' : (searchParams.get('status') ?? ACTIVE_STATUSES.join(',')),
         specimenType: searchParams.get('specimenType') ?? undefined,
         dateFrom: range?.[0]?.format('YYYY-MM-DD') ?? undefined,
         dateTo: range?.[1]?.format('YYYY-MM-DD') ?? undefined,
@@ -56,7 +62,7 @@ export default function CaseListPage() {
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams, page, pageSize]);
+  }, [searchParams, page, pageSize, voided]);
 
   useEffect(() => {
     load();
@@ -124,7 +130,7 @@ export default function CaseListPage() {
     }
     if (row.status === '已签发') {
       nodes.push(
-        <Button key="print" type="link" size="small" style={{ padding: 0 }} onClick={() => window.open(`/print/${row.id}`, '_blank')}>
+        <Button key="print" type="link" size="small" style={{ padding: 0 }} onClick={() => navigate(`/print/${row.id}`)}>
           打印
         </Button>,
       );
@@ -139,17 +145,116 @@ export default function CaseListPage() {
     return nodes;
   };
 
+  // 标本管理：全流程列表
+  const activeColumns: TableColumnsType<CaseRow> = [
+    {
+      title: '病理号',
+      dataIndex: 'pathology_no',
+      width: 110,
+      fixed: 'left' as const,
+      render: (v: string, r: CaseRow) => (
+        <Link to={`/cases/${r.id}`} style={{ fontFamily: 'Consolas, monospace' }}>{v}</Link>
+      ),
+    },
+    { title: '患者', dataIndex: 'patient_name', width: 90 },
+    {
+      title: '性别/年龄',
+      width: 90,
+      render: (_, r) => `${r.patient_gender} ${ageText(r.patient_age, r.patient_age_unit)}`,
+    },
+    {
+      title: '就诊',
+      width: 130,
+      render: (_, r) => (
+        <>
+          <Tag style={{ marginRight: 4 }}>{r.visit_type}</Tag>
+          {r.visit_no}
+        </>
+      ),
+    },
+    { title: '送检科室', dataIndex: 'department', width: 100 },
+    { title: '取材部位', dataIndex: 'body_site', ellipsis: true },
+    { title: '标本类型', dataIndex: 'specimen_type', width: 95 },
+    { title: '状态', dataIndex: 'status', width: 85, render: (s) => <StatusTag status={s} /> },
+    { title: '登记时间', dataIndex: 'received_at', width: 145 },
+    {
+      title: '操作',
+      width: 170,
+      fixed: 'right' as const,
+      render: (_, row) => (
+        <Space size={8}>
+          <Link to={`/cases/${row.id}`}>详情</Link>
+          {rowActions(row)}
+        </Space>
+      ),
+    },
+  ];
+
+  // 作废病例：归档视图（核心是作废人/原因/时间）
+  const archiveColumns: TableColumnsType<CaseRow> = [
+    {
+      title: '病理号',
+      dataIndex: 'pathology_no',
+      width: 110,
+      fixed: 'left' as const,
+      render: (v: string, r: CaseRow) => (
+        <Link to={`/cases/${r.id}`} style={{ fontFamily: 'Consolas, monospace' }}>{v}</Link>
+      ),
+    },
+    { title: '患者', dataIndex: 'patient_name', width: 90 },
+    {
+      title: '性别/年龄',
+      width: 90,
+      render: (_, r) => `${r.patient_gender} ${ageText(r.patient_age, r.patient_age_unit)}`,
+    },
+    { title: '取材部位', dataIndex: 'body_site', ellipsis: true },
+    { title: '标本类型', dataIndex: 'specimen_type', width: 95 },
+    { title: '登记时间', dataIndex: 'received_at', width: 145 },
+    { title: '作废人', dataIndex: 'voided_by', width: 90, render: (v) => v ?? '-' },
+    {
+      title: '作废原因',
+      dataIndex: 'void_remark',
+      ellipsis: true,
+      render: (v: string | null) =>
+        v ? (
+          <Tooltip title={v}>
+            <span style={{ color: '#cf1322' }}>{v}</span>
+          </Tooltip>
+        ) : (
+          '-'
+        ),
+    },
+    { title: '作废时间', dataIndex: 'voided_at', width: 145 },
+    {
+      title: '操作',
+      width: 60,
+      fixed: 'right' as const,
+      render: (_, row) => <Link to={`/cases/${row.id}`}>详情</Link>,
+    },
+  ];
+
   return (
     <Card
-      title="标本管理"
+      title={
+        <Space size={12}>
+          <span>{voided ? '作废病例' : '标本管理'}</span>
+          {voided && (
+            <span style={{ fontSize: 12, fontWeight: 400, color: '#999' }}>
+              已作废的病例在此归档，不占用主列表
+            </span>
+          )}
+        </Space>
+      }
       extra={
         <Space>
           <Button icon={<ReloadOutlined />} onClick={load}>
             刷新
           </Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/cases/new')}>
-            登记送检
-          </Button>
+          {!voided && (
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/cases/new')}>
+              登记送检
+            </Button>
+          )}
         </Space>
       }
       styles={{ body: { paddingTop: 12 } }}
@@ -170,9 +275,11 @@ export default function CaseListPage() {
         <Form.Item name="visitNo">
           <Input placeholder="住院/门诊号" allowClear style={{ width: 130 }} />
         </Form.Item>
-        <Form.Item name="status">
-          <Select placeholder="状态" allowClear style={{ width: 100 }} options={STATUSES.map((s) => ({ label: s, value: s }))} />
-        </Form.Item>
+        {!voided && (
+          <Form.Item name="status">
+            <Select placeholder="状态" allowClear style={{ width: 100 }} options={ACTIVE_STATUSES.map((s) => ({ label: s, value: s }))} />
+          </Form.Item>
+        )}
         <Form.Item name="specimenType">
           <Select placeholder="标本类型" allowClear style={{ width: 110 }} options={SPECIMEN_TYPES.map((s) => ({ label: s, value: s }))} />
         </Form.Item>
@@ -212,48 +319,8 @@ export default function CaseListPage() {
             setSearchParams(params);
           },
         }}
-        columns={[
-          {
-            title: '病理号',
-            dataIndex: 'pathology_no',
-            width: 110,
-            fixed: 'left',
-            render: (v, r) => <Link to={`/cases/${r.id}`} style={{ fontFamily: 'Consolas, monospace' }}>{v}</Link>,
-          },
-          { title: '患者', dataIndex: 'patient_name', width: 90 },
-          {
-            title: '性别/年龄',
-            width: 90,
-            render: (_, r) => `${r.patient_gender} ${ageText(r.patient_age, r.patient_age_unit)}`,
-          },
-          {
-            title: '就诊',
-            width: 130,
-            render: (_, r) => (
-              <>
-                <Tag style={{ marginRight: 4 }}>{r.visit_type}</Tag>
-                {r.visit_no}
-              </>
-            ),
-          },
-          { title: '送检科室', dataIndex: 'department', width: 100 },
-          { title: '取材部位', dataIndex: 'body_site', ellipsis: true },
-          { title: '标本类型', dataIndex: 'specimen_type', width: 95 },
-          { title: '状态', dataIndex: 'status', width: 85, render: (s) => <StatusTag status={s} /> },
-          { title: '登记时间', dataIndex: 'received_at', width: 145 },
-          {
-            title: '操作',
-            width: 170,
-            fixed: 'right',
-            render: (_, row) => (
-              <Space size={8}>
-                <Link to={`/cases/${row.id}`}>详情</Link>
-                {rowActions(row)}
-              </Space>
-            ),
-          },
-        ]}
-        scroll={{ x: 1200 }}
+        columns={voided ? archiveColumns : activeColumns}
+        scroll={{ x: voided ? 1150 : 1200 }}
       />
 
       <Modal

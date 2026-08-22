@@ -40,7 +40,8 @@ export default function App() {
         }
       >
         <Route path="/" element={<DashboardPage />} />
-        <Route path="/cases" element={<CaseListPage />} />
+        <Route path="/cases" element={<CaseListPage key="cases" />} />
+        <Route path="/voided" element={<CaseListPage key="voided" voided />} />
         <Route path="/cases/new" element={<CaseNewPage />} />
         <Route path="/cases/:id" element={<CaseDetailPage />} />
         <Route path="/patients" element={<PatientListPage />} />

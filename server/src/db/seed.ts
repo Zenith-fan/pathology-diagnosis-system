@@ -1,7 +1,25 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { db } from './index';
 import { sha256 } from '../utils/password';
 import { fmtDateTime } from '../utils/datetime';
 import type { Role, SpecimenType, Status } from '../domain/enums';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEMO_IMAGE_DIR = path.join(__dirname, 'demo-images');
+
+/** 读演示图 → dataURL；文件缺失时跳过（npx tsx server/scripts/genDemoImages.ts 可再生成） */
+function demoImage(name: string): string | null {
+  const file = path.join(DEMO_IMAGE_DIR, name);
+  if (!fs.existsSync(file)) return null;
+  return `data:image/png;base64,${fs.readFileSync(file).toString('base64')}`;
+}
+
+function imagesOf(names?: string[]): string {
+  if (!names) return '[]';
+  return JSON.stringify(names.map(demoImage).filter((v): v is string => v != null));
+}
 
 /* ---------------------------------------------------------------- 演示数据定义 */
 
@@ -51,6 +69,8 @@ interface SeedReport {
   diagnosis?: string;
   remarks?: string;
   category?: string;
+  /** 报告配图(文件名,对应 src/db/demo-images/) */
+  images?: { gross?: string[]; micro?: string[] };
 }
 
 interface SeedCase {
@@ -85,6 +105,7 @@ const CASES: SeedCase[] = [
       micro: '胃黏膜慢性炎症，固有腺体减少伴肠上皮化生，局部腺体轻度异型增生，未见恶性肿瘤证据。',
       diagnosis: '(胃窦)慢性萎缩性胃炎伴肠上皮化生，局部腺体轻度异型增生，建议治疗后随访复查。',
       category: '良性',
+      images: { micro: ['hist-gastritis.png'] },
     },
   },
   {
@@ -96,6 +117,7 @@ const CASES: SeedCase[] = [
       micro: '癌细胞排列成不规则腺管及巢团状，浸润性生长，细胞异型明显，核分裂象易见，间质纤维组织增生；未见明确脉管内癌栓，周边乳腺组织见导管内癌成分。',
       diagnosis: '(左乳)浸润性导管癌Ⅱ级，肿物大小2.5cm×2.0cm×1.8cm，未见明确脉管内癌栓。建议行免疫组化ER、PR、HER2检测（见病理号2026-00010）。',
       category: '恶性',
+      images: { gross: ['gross-breast.png'], micro: ['hist-breast-idc.png'] },
     },
   },
   {
@@ -107,6 +129,7 @@ const CASES: SeedCase[] = [
       micro: '4条穿刺组织中见肿瘤性腺体，排列拥挤、结构紊乱，细胞核增大、核仁明显，可见筛状结构，符合前列腺腺癌。',
       diagnosis: '(前列腺)穿刺组织12条，其中4条见前列腺腺癌，Gleason评分3+4=7分（ISUP分级分组2）。',
       category: '恶性',
+      images: { micro: ['hist-prostate-adeno.png'] },
     },
   },
   {
@@ -118,6 +141,7 @@ const CASES: SeedCase[] = [
       micro: '肿瘤呈乳头状生长，上皮细胞层次增多，核轻-中度异型，可见核分裂象；局灶间质微浸润（直径<3mm），未累及卵巢表面及输卵管伞端。',
       diagnosis: '(右卵巢)浆液性交界性肿瘤，局灶伴微浸润，未累及卵巢表面。',
       category: '交界性',
+      images: { gross: ['gross-ovary.png'], micro: ['hist-ovary-borderline.png'] },
     },
   },
   {
@@ -189,6 +213,7 @@ const CASES: SeedCase[] = [
       micro: '息肉呈管状腺瘤结构，腺体排列拥挤，伴低级别上皮内瘤变，间质水肿，基底切缘未见病变累及。',
       diagnosis: '(乙状结肠)管状腺瘤伴低级别上皮内瘤变，基底切缘阴性。',
       category: '良性',
+      images: { micro: ['hist-colon-adenoma.png'] },
     },
   },
   {
@@ -202,6 +227,7 @@ const CASES: SeedCase[] = [
       diagnosis: '(右甲状腺)滤泡性肿瘤，冰冻切片倾向滤泡性腺瘤；冰冻切片取材有限，最终诊断待石蜡切片广泛取材评估包膜及脉管情况后确定。',
       remarks: '本报告为冰冻切片初步诊断，以石蜡切片最终报告为准。',
       category: '其他',
+      images: { micro: ['hist-thyroid-follicular.png'] },
     },
   },
   // ---- 待初诊 5 例 ----
@@ -228,6 +254,7 @@ const CASES: SeedCase[] = [
     report: {
       gross: '灰白色结节状组织1个，体积2.2cm×1.5cm×1.0cm，切面灰白均质、质嫩，似有包膜。',
       micro: '淋巴结结构部分破坏，见弥漫浸润的中等大小异型淋巴细胞样细胞，核分裂象易见。',
+      images: { micro: ['hist-lymphoma.png'] },
     },
   },
   {
@@ -324,8 +351,9 @@ export function seed(): void {
   );
   const insertReport = db.prepare(
     `INSERT INTO reports (case_id, gross_description, microscopic_description, diagnosis, remarks, diagnosis_category,
+       gross_images, micro_images,
        preliminary_by_id, preliminary_by_name, preliminary_at, reviewed_by_id, reviewed_by_name, reviewed_at, issued_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const insertEvent = db.prepare(
     `INSERT INTO case_events (case_id, action, from_status, to_status, operator_id, operator_name, operator_role, remark, created_at)
@@ -363,7 +391,7 @@ export function seed(): void {
 
     const sampleAt = shift(spec.received, 0, 0, frozen ? 15 : 60);
     if (spec.status === '待取材') {
-      insertReport.run(caseId, '', '', '', '', null, null, '', null, null, '', null, null);
+      insertReport.run(caseId, '', '', '', '', null, '[]', '[]', null, '', null, null, '', null, null);
       events.forEach(([a, f, t, op, r, at]) => insertEvent.run(caseId, a, f, t, op.id, op.name, op.role, r, at));
       return;
     }
@@ -372,7 +400,7 @@ export function seed(): void {
     if (spec.status === '已作废') {
       const voidAt = shift(sampleAt, 2, 0);
       ev('void', '待制片', '已作废', tech, spec.voidRemark ?? '', voidAt);
-      insertReport.run(caseId, '', '', '', '', null, null, '', null, null, '', null, null);
+      insertReport.run(caseId, '', '', '', '', null, '[]', '[]', null, '', null, null, '', null, null);
       events.forEach(([a, f, t, op, r, at]) => insertEvent.run(caseId, a, f, t, op.id, op.name, op.role, r, at));
       db.prepare('UPDATE cases SET updated_at = ? WHERE id = ?').run(voidAt, caseId);
       return;
@@ -393,6 +421,8 @@ export function seed(): void {
         '',
         '',
         null,
+        imagesOf(r?.images?.gross),
+        imagesOf(r?.images?.micro),
         null,
         '',
         null,
@@ -432,6 +462,8 @@ export function seed(): void {
       r?.diagnosis ?? '',
       r?.remarks ?? '',
       r?.category ?? null,
+      imagesOf(r?.images?.gross),
+      imagesOf(r?.images?.micro),
       firstDoc.id,
       firstDoc.name,
       lastAt,

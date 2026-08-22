@@ -25,6 +25,12 @@ export interface CaseFilters {
 
 const PATIENT_FIELDS = 'p.name AS patient_name, p.gender AS patient_gender, p.age AS patient_age, p.age_unit AS patient_age_unit';
 
+/** 作废信息（关联子查询，未作废的行为 NULL） */
+const VOID_INFO = `
+  (SELECT ev.operator_name FROM case_events ev WHERE ev.case_id = c.id AND ev.action = 'void' ORDER BY ev.id DESC LIMIT 1) AS voided_by,
+  (SELECT ev.created_at FROM case_events ev WHERE ev.case_id = c.id AND ev.action = 'void' ORDER BY ev.id DESC LIMIT 1) AS voided_at,
+  (SELECT ev.remark FROM case_events ev WHERE ev.case_id = c.id AND ev.action = 'void' ORDER BY ev.id DESC LIMIT 1) AS void_remark`;
+
 export function listCases(f: CaseFilters): { list: CaseListRow[]; total: number } {
   const cond: string[] = [];
   const params: Record<string, unknown> = {};
@@ -68,7 +74,7 @@ export function listCases(f: CaseFilters): { list: CaseListRow[]; total: number 
   ).n;
   const list = db
     .prepare(
-      `SELECT c.*, ${PATIENT_FIELDS}
+      `SELECT c.*, ${PATIENT_FIELDS}, ${VOID_INFO}
        FROM cases c JOIN patients p ON p.id = c.patient_id
        ${where}
        ORDER BY c.received_at DESC, c.id DESC

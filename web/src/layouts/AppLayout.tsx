@@ -2,6 +2,7 @@ import { Layout, Menu, Dropdown, Space, Tag, Button } from 'antd';
 import {
   DashboardOutlined,
   ExperimentOutlined,
+  StopOutlined,
   TeamOutlined,
   BarChartOutlined,
   UserOutlined,
@@ -20,6 +21,7 @@ const { Header, Sider, Content } = Layout;
 const MENU_ITEMS = [
   { key: '/', icon: <DashboardOutlined />, label: '工作台' },
   { key: '/cases', icon: <ExperimentOutlined />, label: '标本管理' },
+  { key: '/voided', icon: <StopOutlined />, label: '作废病例' },
   { key: '/patients', icon: <TeamOutlined />, label: '患者管理' },
   { key: '/stats', icon: <BarChartOutlined />, label: '统计看板' },
 ];

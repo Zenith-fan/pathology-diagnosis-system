@@ -34,7 +34,7 @@ npm start        # Express 同时提供 API 与静态页面
 | patho2 | 林审核 | 审核医师 | 审核签发、退回 |
 | admin | 管理员 | 管理员 | 全部操作 |
 
-登录页也支持自助注册（可选择技师 / 初检医师 / 审核医师，管理员不可注册），注册成功后自动登录。
+登录页也支持自助注册（可选择全部角色，含管理员），注册成功后自动登录。
 
 ## 业务流程
 
@@ -53,3 +53,5 @@ npm start        # Express 同时提供 API 与静态页面
 ## 数据
 
 SQLite 数据库文件位于 `server/data/pathology.db`，首次启动自动建表并写入演示数据（约 25 例，覆盖全部状态与标本类型）。删除该文件后重启即可重置演示数据。
+
+部分演示病例的报告带模拟病理图片（程序生成的 H&E 风格示意图，非真实病理图像，仅供演示），生成脚本：`npx tsx server/scripts/genDemoImages.ts`，对已有库回填：`npx tsx server/scripts/backfillDemoImages.ts`。

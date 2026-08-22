@@ -33,6 +33,10 @@ export interface CaseRow {
   received_at: string;
   created_at: string;
   updated_at: string;
+  /** 作废信息（列表查询关联子查询填充，未作废为 null） */
+  voided_by?: string | null;
+  voided_at?: string | null;
+  void_remark?: string | null;
 }
 
 export interface ReportRow {

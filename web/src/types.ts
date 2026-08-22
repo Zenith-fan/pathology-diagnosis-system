@@ -51,6 +51,10 @@ export interface CaseRow {
   patient_age: number;
   patient_age_unit: string;
   patient_id: number;
+  /** 作废信息（作废病例列表用） */
+  voided_by?: string | null;
+  voided_at?: string | null;
+  void_remark?: string | null;
 }
 
 export interface Report {

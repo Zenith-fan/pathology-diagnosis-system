@@ -179,7 +179,7 @@ export default function CaseDetailPage() {
   }
   if (c.status === '已签发') {
     actionButtons.push(
-      <Button key="print" type="primary" icon={<PrinterOutlined />} onClick={() => window.open(`/print/${c.id}`, '_blank')}>
+      <Button key="print" type="primary" icon={<PrinterOutlined />} onClick={() => navigate(`/print/${c.id}`)}>
         打印报告单
       </Button>,
     );

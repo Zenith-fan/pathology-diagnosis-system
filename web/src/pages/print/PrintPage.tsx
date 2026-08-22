@@ -39,7 +39,7 @@ export default function PrintPage() {
       <div>
         <div className="print-toolbar no-print">
           <Space>
-            <Button icon={<ArrowLeftOutlined />} onClick={() => navigate(-1)}>
+            <Button icon={<ArrowLeftOutlined />} onClick={() => id && navigate(`/cases/${id}`)}>
               返回
             </Button>
             <Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>
