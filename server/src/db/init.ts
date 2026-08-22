@@ -16,7 +16,7 @@ export function initDb(): void {
   if (n === 0) seed();
 }
 
-/** 老库平滑升级：users 表补齐个人中心新列（幂等） */
+/** 老库平滑升级：users 表补齐新列（幂等），并给预置账号回填演示联系方式 */
 function migrateUsersTable(): void {
   const cols = new Set(
     (db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>).map((c) => c.name),
@@ -24,6 +24,23 @@ function migrateUsersTable(): void {
   if (!cols.has('gender')) db.exec("ALTER TABLE users ADD COLUMN gender TEXT CHECK (gender IN ('男','女'))");
   if (!cols.has('bio')) db.exec("ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''");
   if (!cols.has('avatar')) db.exec('ALTER TABLE users ADD COLUMN avatar TEXT');
+  if (!cols.has('phone')) db.exec('ALTER TABLE users ADD COLUMN phone TEXT');
+  if (!cols.has('email')) db.exec('ALTER TABLE users ADD COLUMN email TEXT');
+
+  // 预置账号演示联系方式（仅当为空时写入，幂等）
+  const DEMO_CONTACTS: Array<[string, string, string]> = [
+    ['tech1', '13800000001', 'tech1@demo.hosp.cn'],
+    ['patho1', '13800000002', 'patho1@demo.hosp.cn'],
+    ['patho2', '13800000003', 'patho2@demo.hosp.cn'],
+    ['admin', '13800000004', 'admin@demo.hosp.cn'],
+  ];
+  for (const [username, phone, email] of DEMO_CONTACTS) {
+    db.prepare('UPDATE users SET phone = ?, email = ? WHERE username = ? AND phone IS NULL AND email IS NULL').run(
+      phone,
+      email,
+      username,
+    );
+  }
 }
 
 /** 老库平滑升级：reports 表补齐报告图片列（幂等） */

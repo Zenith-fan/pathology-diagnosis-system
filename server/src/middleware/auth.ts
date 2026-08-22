@@ -3,8 +3,15 @@ import { db } from '../db';
 import { verifyToken } from '../utils/token';
 import type { ReqUser } from '../types';
 
-// 白名单：登录、注册、meta（GET，登录页也需要枚举）
-const WHITELIST = new Set(['POST /auth/login', 'POST /auth/register', 'GET /meta']);
+// 白名单：登录、注册、验证码、找回密码、meta（GET，登录页也需要枚举）
+const WHITELIST = new Set([
+  'POST /auth/login',
+  'POST /auth/login-by-code',
+  'POST /auth/code/send',
+  'POST /auth/forgot/reset',
+  'POST /auth/register',
+  'GET /meta',
+]);
 
 export function authGuard(req: Request, res: Response, next: NextFunction): void {
   const key = `${req.method} ${req.path}`;

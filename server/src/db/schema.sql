@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS users (
   gender TEXT CHECK (gender IN ('男','女')),
   bio TEXT NOT NULL DEFAULT '',
   avatar TEXT,
+  phone TEXT,
+  email TEXT,
   created_at TEXT NOT NULL
 );
 

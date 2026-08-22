@@ -1,15 +1,25 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { login as apiLogin, me as apiMe, register as apiRegister } from '../api/auth';
+import { login as apiLogin, loginByCode as apiLoginByCode, me as apiMe, register as apiRegister } from '../api/auth';
 import { getToken, setToken } from '../api/client';
 import type { Role, User } from '../types';
+
+interface RegisterPayload {
+  username: string;
+  password: string;
+  name: string;
+  role: Role;
+  phone: string;
+  email?: string;
+}
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
-  login: (username: string, password: string) => Promise<User>;
-  register: (payload: { username: string; password: string; name: string; role: Role }) => Promise<User>;
+  login: (account: string, password: string) => Promise<User>;
+  loginByCode: (account: string, code: string) => Promise<User>;
+  register: (payload: RegisterPayload) => Promise<User>;
   reload: () => Promise<User | null>;
   logout: () => void;
 }
@@ -33,14 +43,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const login = useCallback(async (username: string, password: string) => {
-    const r = await apiLogin(username, password);
+  const login = useCallback(async (account: string, password: string) => {
+    const r = await apiLogin(account, password);
     setToken(r.token);
     setUser(r.user);
     return r.user;
   }, []);
 
-  const register = useCallback(async (payload: { username: string; password: string; name: string; role: Role }) => {
+  const loginByCode = useCallback(async (account: string, code: string) => {
+    const r = await apiLoginByCode(account, code);
+    setToken(r.token);
+    setUser(r.user);
+    return r.user;
+  }, []);
+
+  const register = useCallback(async (payload: RegisterPayload) => {
     const r = await apiRegister(payload);
     setToken(r.token);
     setUser(r.user);
@@ -62,7 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [navigate]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, reload, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, loginByCode, register, reload, logout }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,8 +1,10 @@
-import { Button, Card, Form, Input, Select, Space, Typography } from 'antd';
-import { ExperimentOutlined, IdcardOutlined, LockOutlined, UserOutlined } from '@ant-design/icons';
-import { useState } from 'react';
+import { Button, Card, Form, Input, Select, Space, Tabs, Typography } from 'antd';
+import { ExperimentOutlined, IdcardOutlined, LockOutlined, MobileOutlined, UserOutlined } from '@ant-design/icons';
+import { useEffect, useRef, useState } from 'react';
+import type { InputRef } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../stores/auth';
+import { sendCode, resetPassword } from '../api/auth';
 import { MessageBridge, toast } from '../components/MessageBridge';
 import { SELF_REGISTER_ROLES } from '../constants';
 import type { Role } from '../types';
@@ -16,26 +18,72 @@ const QUICK_ACCOUNTS: Array<{ username: string; password: string; name: string; 
   { username: 'admin', password: '123456', name: '管理员', role: '管理员', desc: '全部操作' },
 ];
 
+const PHONE_PATTERN = /^1[3-9]\d{9}$/;
+const EMAIL_PATTERN = /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/;
+
 interface RegisterFormValue {
   username: string;
   name: string;
+  phone: string;
+  email: string;
   password: string;
   confirm: string;
   role: Role;
 }
 
-export default function LoginPage() {
-  const { login, register } = useAuth();
-  const navigate = useNavigate();
-  const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [loginForm] = Form.useForm<{ username: string; password: string }>();
-  const [registerForm] = Form.useForm<RegisterFormValue>();
+interface ForgotFormValue {
+  account: string;
+  code: string;
+  newPassword: string;
+  confirm: string;
+}
 
-  const doLogin = async (username: string, password: string) => {
+/** 60 秒发送倒计时 */
+function useCountdown() {
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    if (left <= 0) return;
+    const t = setTimeout(() => setLeft(left - 1), 1000);
+    return () => clearTimeout(t);
+  }, [left]);
+  return { left, start: () => setLeft(60) };
+}
+
+export default function LoginPage() {
+  const { login, loginByCode, register } = useAuth();
+  const navigate = useNavigate();
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
+  const [loginTab, setLoginTab] = useState<'pwd' | 'code'>('pwd');
+
+  const [pwdForm] = Form.useForm<{ account: string; password: string }>();
+  const [codeForm] = Form.useForm<{ account: string; code: string }>();
+  const [registerForm] = Form.useForm<RegisterFormValue>();
+  const [forgotForm] = Form.useForm<ForgotFormValue>();
+  const pwdRef = useRef<InputRef>(null);
+
+  // 验证码相关状态（登录/找回各一套）
+  const loginCd = useCountdown();
+  const resetCd = useCountdown();
+  const [loginDemoCode, setLoginDemoCode] = useState('');
+  const [forgotDemoCode, setForgotDemoCode] = useState('');
+  const [sending, setSending] = useState(false);
+
+  const afterAuth = (user: { name: string; role: string }, prefix: string) => {
+    toast().success(`${prefix}，${user.name}（${user.role}）`);
+    navigate('/', { replace: true });
+  };
+
+  const doPwdLogin = async (v: { account: string; password: string }) => {
     try {
-      const user = await login(username, password);
-      toast().success(`欢迎，${user.name}（${user.role}）`);
-      navigate('/', { replace: true });
+      afterAuth(await login(v.account, v.password), '欢迎');
+    } catch {
+      // 错误提示已由 api/client 统一处理
+    }
+  };
+
+  const doCodeLogin = async (v: { account: string; code: string }) => {
+    try {
+      afterAuth(await loginByCode(v.account, v.code), '欢迎');
     } catch {
       // 错误提示已由 api/client 统一处理
     }
@@ -43,13 +91,66 @@ export default function LoginPage() {
 
   const doRegister = async (v: RegisterFormValue) => {
     try {
-      const user = await register({ username: v.username, password: v.password, name: v.name, role: v.role });
-      toast().success(`注册成功，欢迎，${user.name}（${user.role}）`);
-      navigate('/', { replace: true });
+      afterAuth(
+        await register({
+          username: v.username,
+          password: v.password,
+          name: v.name,
+          role: v.role,
+          phone: v.phone,
+          email: v.email || undefined,
+        }),
+        '注册成功，欢迎',
+      );
     } catch {
       // 错误提示已由 api/client 统一处理
     }
   };
+
+  const doForgot = async (v: ForgotFormValue) => {
+    try {
+      await resetPassword(v.account, v.code, v.newPassword);
+      toast().success('密码已重置，请使用新密码登录');
+      setMode('login');
+      setLoginTab('pwd');
+      pwdForm.setFieldsValue({ account: v.account, password: '' });
+    } catch {
+      // 错误提示已由 api/client 统一处理
+    }
+  };
+
+  /** 发送验证码（演示模式：明文码显示在页面上） */
+  const doSendCode = async (scene: 'login' | 'reset', account: string) => {
+    const acc = account.trim();
+    if (!acc || (!PHONE_PATTERN.test(acc) && !EMAIL_PATTERN.test(acc))) {
+      toast().warning('请先填写正确的手机号或邮箱');
+      return false;
+    }
+    setSending(true);
+    try {
+      const r = await sendCode(acc, scene);
+      if (scene === 'login') {
+        setLoginDemoCode(r.demoCode);
+        loginCd.start();
+      } else {
+        setForgotDemoCode(r.demoCode);
+        resetCd.start();
+      }
+      toast().success(`演示验证码：${r.demoCode}（生产环境将通过短信/邮件送达）`);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const demoCodeHint = (code: string) =>
+    code && (
+      <Text type="warning" style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
+        演示验证码：{code}（生产环境将通过短信/邮件送达）
+      </Text>
+    );
 
   return (
     <div
@@ -71,66 +172,248 @@ export default function LoginPage() {
           <Text type="secondary">××医院病理科</Text>
         </Space>
 
-        {mode === 'login' ? (
+        {mode === 'login' && (
           <>
-            <Form form={loginForm} onFinish={(v) => doLogin(v.username, v.password)} size="large">
-              <Form.Item name="username" rules={[{ required: true, message: '请输入用户名' }]}>
-                <Input prefix={<UserOutlined />} placeholder="用户名" autoFocus />
-              </Form.Item>
-              <Form.Item name="password" rules={[{ required: true, message: '请输入密码' }]}>
-                <Input.Password prefix={<LockOutlined />} placeholder="密码" />
-              </Form.Item>
-              <Form.Item style={{ marginBottom: 12 }}>
-                <Button type="primary" htmlType="submit" block>
-                  登 录
-                </Button>
-              </Form.Item>
-            </Form>
-            <div style={{ textAlign: 'center', marginBottom: 16 }}>
-              <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setMode('register')}>
-                没有账号？注册账号
+            <Tabs
+              activeKey={loginTab}
+              onChange={(k) => setLoginTab(k as 'pwd' | 'code')}
+              centered
+              items={[
+                {
+                  key: 'pwd',
+                  label: '账密登录',
+                  children: (
+                    <>
+                      <Form form={pwdForm} onFinish={doPwdLogin} size="large">
+                        <Form.Item name="account" rules={[{ required: true, message: '请输入账号' }]}>
+                          <Input
+                            prefix={<UserOutlined />}
+                            placeholder="工号 / 手机号 / 邮箱"
+                            autoFocus
+                            onPressEnter={(e) => {
+                              // 回车跳到密码框，而不是触发表单提交
+                              e.preventDefault();
+                              pwdRef.current?.focus();
+                            }}
+                          />
+                        </Form.Item>
+                        <Form.Item name="password" rules={[{ required: true, message: '请输入密码' }]}>
+                          <Input.Password prefix={<LockOutlined />} placeholder="密码" ref={pwdRef} />
+                        </Form.Item>
+                        <Form.Item style={{ marginBottom: 12 }}>
+                          <Button type="primary" htmlType="submit" block>
+                            登 录
+                          </Button>
+                        </Form.Item>
+                      </Form>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
+                        <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setMode('forgot')}>
+                          忘记密码？
+                        </Button>
+                        <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setMode('register')}>
+                          没有账号？注册账号
+                        </Button>
+                      </div>
+
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        演示账号（密码均为 123456），点击卡片快捷登录：
+                      </Text>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
+                        {QUICK_ACCOUNTS.map((acc) => (
+                          <Card
+                            key={acc.username}
+                            size="small"
+                            hoverable
+                            onClick={() => doPwdLogin({ account: acc.username, password: acc.password })}
+                            styles={{ body: { padding: '8px 10px' } }}
+                          >
+                            <div style={{ fontWeight: 600 }}>
+                              {acc.name}{' '}
+                              <Text type="secondary" style={{ fontWeight: 400, fontSize: 12 }}>
+                                ({acc.username})
+                              </Text>
+                            </div>
+                            <Text type="secondary" style={{ fontSize: 12 }}>
+                              {acc.role} · {acc.desc}
+                            </Text>
+                          </Card>
+                        ))}
+                      </div>
+                    </>
+                  ),
+                },
+                {
+                  key: 'code',
+                  label: '验证码登录',
+                  children: (
+                    <Form form={codeForm} onFinish={doCodeLogin} size="large">
+                      <Form.Item
+                        name="account"
+                        rules={[
+                          { required: true, message: '请输入手机号或邮箱' },
+                          {
+                            validator(_, v) {
+                              if (!v || PHONE_PATTERN.test(v) || EMAIL_PATTERN.test(v)) return Promise.resolve();
+                              return Promise.reject(new Error('格式不正确'));
+                            },
+                          },
+                        ]}
+                      >
+                        <Input prefix={<MobileOutlined />} placeholder="手机号 / 邮箱" autoFocus />
+                      </Form.Item>
+                      {demoCodeHint(loginDemoCode)}
+                      <Form.Item
+                        name="code"
+                        rules={[
+                          { required: true, message: '请输入验证码' },
+                          { pattern: /^\d{6}$/, message: '验证码为 6 位数字' },
+                        ]}
+                      >
+                        <Input
+                          prefix={<LockOutlined />}
+                          placeholder="验证码"
+                          maxLength={6}
+                          suffix={
+                            <Button
+                              type="link"
+                              size="small"
+                              style={{ padding: 0 }}
+                              disabled={loginCd.left > 0 || sending}
+                              onClick={() => doSendCode('login', codeForm.getFieldValue('account') ?? '')}
+                            >
+                              {loginCd.left > 0 ? `${loginCd.left}s 后重发` : '获取验证码'}
+                            </Button>
+                          }
+                        />
+                      </Form.Item>
+                      <Form.Item style={{ marginBottom: 12 }}>
+                        <Button type="primary" htmlType="submit" block>
+                          登 录
+                        </Button>
+                      </Form.Item>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setMode('forgot')}>
+                          忘记密码？
+                        </Button>
+                        <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setMode('register')}>
+                          没有账号？注册账号
+                        </Button>
+                      </div>
+                    </Form>
+                  ),
+                },
+              ]}
+            />
+          </>
+        )}
+
+        {mode === 'forgot' && (
+          <Form form={forgotForm} onFinish={doForgot} size="large">
+            <Title level={5} style={{ textAlign: 'center', marginTop: 0 }}>
+              找回密码
+            </Title>
+            <Form.Item
+              name="account"
+              rules={[
+                { required: true, message: '请输入绑定的手机号或邮箱' },
+                {
+                  validator(_, v) {
+                    if (!v || PHONE_PATTERN.test(v) || EMAIL_PATTERN.test(v)) return Promise.resolve();
+                    return Promise.reject(new Error('格式不正确'));
+                  },
+                },
+              ]}
+            >
+              <Input prefix={<MobileOutlined />} placeholder="绑定的手机号 / 邮箱" autoFocus />
+            </Form.Item>
+            {demoCodeHint(forgotDemoCode)}
+            <Form.Item
+              name="code"
+              rules={[
+                { required: true, message: '请输入验证码' },
+                { pattern: /^\d{6}$/, message: '验证码为 6 位数字' },
+              ]}
+            >
+              <Input
+                prefix={<LockOutlined />}
+                placeholder="验证码"
+                maxLength={6}
+                suffix={
+                  <Button
+                    type="link"
+                    size="small"
+                    style={{ padding: 0 }}
+                    disabled={resetCd.left > 0 || sending}
+                    onClick={() => doSendCode('reset', forgotForm.getFieldValue('account') ?? '')}
+                  >
+                    {resetCd.left > 0 ? `${resetCd.left}s 后重发` : '获取验证码'}
+                  </Button>
+                }
+              />
+            </Form.Item>
+            <Form.Item
+              name="newPassword"
+              rules={[{ required: true, message: '请输入新密码' }, { min: 6, message: '新密码至少 6 位' }]}
+            >
+              <Input.Password prefix={<LockOutlined />} placeholder="新密码（至少 6 位）" />
+            </Form.Item>
+            <Form.Item
+              name="confirm"
+              dependencies={['newPassword']}
+              rules={[
+                { required: true, message: '请再次输入新密码' },
+                ({ getFieldValue }) => ({
+                  validator(_, value) {
+                    if (!value || value === getFieldValue('newPassword')) return Promise.resolve();
+                    return Promise.reject(new Error('两次输入的密码不一致'));
+                  },
+                }),
+              ]}
+            >
+              <Input.Password prefix={<LockOutlined />} placeholder="确认新密码" />
+            </Form.Item>
+            <Form.Item style={{ marginBottom: 12 }}>
+              <Button type="primary" htmlType="submit" block>
+                重置密码
+              </Button>
+            </Form.Item>
+            <div style={{ textAlign: 'center' }}>
+              <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setMode('login')}>
+                返回登录
               </Button>
             </div>
+          </Form>
+        )}
 
-            <Text type="secondary" style={{ fontSize: 12 }}>
-              演示账号（密码均为 123456），点击卡片快捷登录：
-            </Text>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
-              {QUICK_ACCOUNTS.map((acc) => (
-                <Card
-                  key={acc.username}
-                  size="small"
-                  hoverable
-                  onClick={() => doLogin(acc.username, acc.password)}
-                  styles={{ body: { padding: '8px 10px' } }}
-                >
-                  <div style={{ fontWeight: 600 }}>
-                    {acc.name} <Text type="secondary" style={{ fontWeight: 400, fontSize: 12 }}>({acc.username})</Text>
-                  </div>
-                  <Text type="secondary" style={{ fontSize: 12 }}>
-                    {acc.role} · {acc.desc}
-                  </Text>
-                </Card>
-              ))}
-            </div>
-          </>
-        ) : (
+        {mode === 'register' && (
           <>
             <Form form={registerForm} onFinish={doRegister} size="large">
               <Form.Item
                 name="username"
                 rules={[
-                  { required: true, message: '请输入用户名' },
+                  { required: true, message: '请输入工号' },
                   { pattern: /^[A-Za-z0-9_]{3,30}$/, message: '3-30 位字母、数字或下划线' },
                 ]}
               >
-                <Input prefix={<UserOutlined />} placeholder="用户名（3-30 位字母/数字/下划线）" autoFocus />
+                <Input prefix={<UserOutlined />} placeholder="工号（3-30 位字母/数字/下划线）" autoFocus />
               </Form.Item>
               <Form.Item
                 name="name"
                 rules={[{ required: true, message: '请填写姓名' }, { max: 30, message: '姓名不超过 30 个字符' }]}
               >
                 <Input prefix={<IdcardOutlined />} placeholder="姓名" />
+              </Form.Item>
+              <Form.Item
+                name="phone"
+                rules={[
+                  { required: true, message: '请填写手机号' },
+                  { pattern: PHONE_PATTERN, message: '手机号格式不正确' },
+                ]}
+              >
+                <Input prefix={<MobileOutlined />} placeholder="手机号（可用于登录/找回密码）" />
+              </Form.Item>
+              <Form.Item name="email" rules={[{ pattern: EMAIL_PATTERN, message: '邮箱格式不正确' }]}>
+                <Input prefix={<MobileOutlined />} placeholder="邮箱（选填，可用于登录/找回密码）" />
               </Form.Item>
               <Form.Item
                 name="password"

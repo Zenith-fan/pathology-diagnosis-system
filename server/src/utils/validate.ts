@@ -4,6 +4,14 @@ import { ACTIONS, DIAGNOSIS_CATEGORIES, SELF_REGISTER_ROLES, SPECIMEN_TYPES, VIS
 // domain/enums.ts 补充：性别枚举（schema/表单共用）
 export const genderEnum = z.enum(GENDERS);
 
+// 手机号/邮箱（登录与联系方式共用）
+export const PHONE_REGEX = /^1[3-9]\d{9}$/;
+export const EMAIL_REGEX = /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/;
+const phoneOrEmail = z
+  .string()
+  .trim()
+  .refine((v) => PHONE_REGEX.test(v) || EMAIL_REGEX.test(v), '请输入正确的手机号或邮箱');
+
 export const patientInputSchema = z.object({
   name: z.string().trim().min(1, '请填写患者姓名').max(30),
   gender: genderEnum,
@@ -55,12 +63,36 @@ export const registerSchema = z.object({
   username: z
     .string()
     .trim()
-    .min(3, '用户名至少 3 个字符')
+    .min(3, '工号至少 3 个字符')
     .max(30)
-    .regex(/^[A-Za-z0-9_]+$/, '用户名仅限字母、数字、下划线'),
+    .regex(/^[A-Za-z0-9_]+$/, '工号仅限字母、数字、下划线'),
   password: z.string().min(6, '密码至少 6 位').max(64),
   name: z.string().trim().min(1, '请填写姓名').max(30),
   role: z.enum(SELF_REGISTER_ROLES),
+  phone: z.string().trim().regex(PHONE_REGEX, '手机号格式不正确'),
+  email: z.string().trim().regex(EMAIL_REGEX, '邮箱格式不正确').optional(),
+});
+
+/** 账密登录：账号 = 工号 / 手机号 / 邮箱 */
+export const loginSchema = z.object({
+  account: z.string().trim().min(1, '请填写账号'),
+  password: z.string().min(1, '请填写密码'),
+});
+
+export const sendCodeSchema = z.object({
+  account: phoneOrEmail,
+  scene: z.enum(['login', 'reset']),
+});
+
+export const loginByCodeSchema = z.object({
+  account: phoneOrEmail,
+  code: z.string().regex(/^\d{6}$/, '验证码为 6 位数字'),
+});
+
+export const forgotResetSchema = z.object({
+  account: phoneOrEmail,
+  code: z.string().regex(/^\d{6}$/, '验证码为 6 位数字'),
+  newPassword: z.string().min(6, '新密码至少 6 位').max(64),
 });
 
 export const updateMeSchema = z.object({
@@ -73,9 +105,15 @@ export const updateMeSchema = z.object({
     .max(700_000, '头像图片过大')
     .nullable()
     .optional(),
+  phone: z.string().trim().regex(PHONE_REGEX, '手机号格式不正确').nullable().optional(),
+  email: z.string().trim().regex(EMAIL_REGEX, '邮箱格式不正确').nullable().optional(),
 });
 
 export const changePasswordSchema = z.object({
   oldPassword: z.string().min(1, '请填写原密码'),
   newPassword: z.string().min(6, '新密码至少 6 位').max(64),
+});
+
+export const deleteMeSchema = z.object({
+  password: z.string().min(1, '请填写当前密码'),
 });

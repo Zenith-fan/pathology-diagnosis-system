@@ -1,4 +1,5 @@
 import {
+  Alert,
   Avatar,
   Button,
   Card,
@@ -7,6 +8,7 @@ import {
   Form,
   Input,
   Menu,
+  Modal,
   Radio,
   Row,
   Space,
@@ -19,7 +21,7 @@ import {
 import { PlusOutlined, UserOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { changePassword, me as apiMe, updateMe } from '../api/auth';
+import { changePassword, deleteMe, me as apiMe, updateMe } from '../api/auth';
 import { fetchMyActivities } from '../api/users';
 import { useAuth } from '../stores/auth';
 import { toast } from '../components/MessageBridge';
@@ -29,18 +31,21 @@ import type { MeUser, MyActivities } from '../types';
 
 const { Text, Title } = Typography;
 
-type Panel = 'info' | 'security' | 'activity';
+type Panel = 'info' | 'security' | 'activity' | 'delete';
 
 const PANEL_LABEL: Record<Panel, string> = {
   info: '基本信息',
   security: '安全设置',
   activity: '我的动态',
+  delete: '注销账号',
 };
 
 interface InfoFormValue {
   name: string;
   gender: '男' | '女' | null;
   bio: string;
+  phone: string;
+  email: string;
 }
 
 interface PwdFormValue {
@@ -50,7 +55,7 @@ interface PwdFormValue {
 }
 
 export default function ProfilePage() {
-  const { user, reload } = useAuth();
+  const { user, reload, logout } = useAuth();
   const [panel, setPanel] = useState<Panel>('info');
   const [editing, setEditing] = useState(false);
   const [info, setInfo] = useState<MeUser | null>(null);
@@ -58,12 +63,20 @@ export default function ProfilePage() {
   const [activities, setActivities] = useState<MyActivities | null>(null);
   const [infoForm] = Form.useForm<InfoFormValue>();
   const [pwdForm] = Form.useForm<PwdFormValue>();
+  const [deleteForm] = Form.useForm<{ password: string }>();
   const [savingInfo, setSavingInfo] = useState(false);
   const [savingPwd, setSavingPwd] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const syncInfoForm = useCallback(
     (u: MeUser) => {
-      infoForm.setFieldsValue({ name: u.name, gender: u.gender, bio: u.bio });
+      infoForm.setFieldsValue({
+        name: u.name,
+        gender: u.gender,
+        bio: u.bio,
+        phone: u.phone ?? '',
+        email: u.email ?? '',
+      });
       setAvatarDraft(u.avatar);
     },
     [infoForm],
@@ -88,7 +101,14 @@ export default function ProfilePage() {
   const saveInfo = async (v: InfoFormValue) => {
     setSavingInfo(true);
     try {
-      await updateMe({ name: v.name, gender: v.gender, bio: v.bio, avatar: avatarDraft });
+      await updateMe({
+        name: v.name,
+        gender: v.gender,
+        bio: v.bio,
+        avatar: avatarDraft,
+        phone: v.phone.trim() || null,
+        email: v.email.trim() || null,
+      });
       await reload(); // 顶栏姓名即时刷新
       load();
       setEditing(false);
@@ -113,6 +133,28 @@ export default function ProfilePage() {
     }
   };
 
+  const confirmDelete = (password: string) => {
+    Modal.confirm({
+      title: `确认注销账号「${user.name}（${user.username}）」？`,
+      content: '注销后账号无法恢复，手机号/邮箱将被释放；历史病例记录中的操作人姓名将保留。',
+      okText: '确认注销',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        setDeleting(true);
+        try {
+          await deleteMe(password);
+          toast().success('账号已注销，感谢使用');
+          logout();
+        } catch {
+          // 错误提示已由 api/client 统一处理
+        } finally {
+          setDeleting(false);
+        }
+      },
+    });
+  };
+
   const cancelEdit = () => {
     if (info) syncInfoForm(info);
     setEditing(false);
@@ -129,7 +171,11 @@ export default function ProfilePage() {
             mode="inline"
             selectedKeys={[panel]}
             onClick={({ key }) => setPanel(key as Panel)}
-            items={(Object.keys(PANEL_LABEL) as Panel[]).map((k) => ({ key: k, label: PANEL_LABEL[k] }))}
+            items={(Object.keys(PANEL_LABEL) as Panel[]).map((k) => ({
+              key: k,
+              label: PANEL_LABEL[k],
+              ...(k === 'delete' ? { danger: true } : {}),
+            }))}
             style={{ borderInlineEnd: 'none' }}
           />
         </Card>
@@ -202,7 +248,7 @@ export default function ProfilePage() {
                     </Text>
                   </Space>
                 </Form.Item>
-                <Form.Item label="用户名">
+                <Form.Item label="工号">
                   <Input value={info?.username ?? user.username} disabled />
                 </Form.Item>
                 <Form.Item label="角色">
@@ -225,6 +271,23 @@ export default function ProfilePage() {
                       { label: '女', value: '女' },
                     ]}
                   />
+                </Form.Item>
+                <Form.Item
+                  name="phone"
+                  label="手机号"
+                  rules={[
+                    { required: true, message: '请填写手机号' },
+                    { pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确' },
+                  ]}
+                >
+                  <Input style={{ maxWidth: 320 }} placeholder="可用于登录 / 找回密码" />
+                </Form.Item>
+                <Form.Item
+                  name="email"
+                  label="邮箱"
+                  rules={[{ pattern: /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/, message: '邮箱格式不正确' }]}
+                >
+                  <Input style={{ maxWidth: 320 }} placeholder="选填，可用于登录 / 找回密码" />
                 </Form.Item>
                 <Form.Item name="bio" label="个人简介">
                   <Input.TextArea rows={3} maxLength={500} showCount placeholder="介绍一下自己（选填）" />
@@ -258,7 +321,9 @@ export default function ProfilePage() {
                   },
                   { key: 'name', label: '姓名', children: info?.name ?? '-' },
                   { key: 'gender', label: '性别', children: info?.gender ?? '未填写' },
-                  { key: 'username', label: '用户名', children: info?.username ?? user.username },
+                  { key: 'username', label: '工号', children: info?.username ?? user.username },
+                  { key: 'phone', label: '手机号', children: info?.phone ?? '未绑定' },
+                  { key: 'email', label: '邮箱', children: info?.email ?? '未绑定' },
                   {
                     key: 'role',
                     label: '角色',
@@ -363,6 +428,52 @@ export default function ProfilePage() {
               />
             ) : (
               <Text type="secondary">暂无操作记录。</Text>
+            )}
+          </Card>
+        )}
+
+        {panel === 'delete' && (
+          <Card title={PANEL_LABEL.delete} styles={{ body: { paddingTop: 12 } }}>
+            {user.username === 'admin' ? (
+              <Alert
+                type="warning"
+                showIcon
+                message="内置管理员账号不可注销"
+                description="内置管理员是系统预置账号，承担全部管理职责，不支持注销。"
+              />
+            ) : (
+              <>
+                <Alert
+                  type="error"
+                  showIcon
+                  message="注销操作不可恢复，请谨慎操作"
+                  description={
+                    <ul style={{ margin: 0, paddingLeft: 18 }}>
+                      <li>账号信息（姓名、联系方式、头像、个人简介）将被永久删除</li>
+                      <li>工号、手机号、邮箱将被释放，他人可重新注册使用</li>
+                      <li>历史病例与流转记录中的操作人姓名将保留，以保证医疗记录完整</li>
+                    </ul>
+                  }
+                  style={{ marginBottom: 16 }}
+                />
+                <Form
+                  form={deleteForm}
+                  layout="vertical"
+                  onFinish={(v) => confirmDelete(v.password)}
+                  style={{ maxWidth: 420 }}
+                >
+                  <Form.Item
+                    name="password"
+                    label="当前密码"
+                    rules={[{ required: true, message: '请输入当前密码确认身份' }]}
+                  >
+                    <Input.Password placeholder="输入当前密码确认" style={{ maxWidth: 320 }} />
+                  </Form.Item>
+                  <Button danger type="primary" htmlType="submit" loading={deleting}>
+                    注销账号
+                  </Button>
+                </Form>
+              </>
             )}
           </Card>
         )}

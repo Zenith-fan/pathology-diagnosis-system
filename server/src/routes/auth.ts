@@ -1,13 +1,37 @@
 import { Router } from 'express';
-import { z } from 'zod';
 import { db } from '../db';
 import { sha256 } from '../utils/password';
 import { signToken } from '../utils/token';
 import { fmtDateTime } from '../utils/datetime';
-import { changePasswordSchema, registerSchema, updateMeSchema } from '../utils/validate';
+import { CodeError, sendCode, verifyCode } from '../utils/verifyCode';
+import { AppError } from '../middleware/error';
+import {
+  changePasswordSchema,
+  deleteMeSchema,
+  forgotResetSchema,
+  loginByCodeSchema,
+  loginSchema,
+  registerSchema,
+  sendCodeSchema,
+  updateMeSchema,
+} from '../utils/validate';
 import type { ReqUser } from '../types';
 
 const router = Router();
+
+interface UserFull {
+  id: number;
+  username: string;
+  password: string;
+  name: string;
+  role: string;
+  gender: string | null;
+  bio: string;
+  avatar: string | null;
+  phone: string | null;
+  email: string | null;
+  created_at: string;
+}
 
 interface MeRow {
   id: number;
@@ -17,41 +41,47 @@ interface MeRow {
   gender: string | null;
   bio: string;
   avatar: string | null;
+  phone: string | null;
+  email: string | null;
   created_at: string;
 }
 
-const loginSchema = z.object({
-  username: z.string().min(1, '请填写用户名'),
-  password: z.string().min(1, '请填写密码'),
-});
+const safeUser = (u: UserFull) => ({ id: u.id, username: u.username, name: u.name, role: u.role });
+const findUserByAccount = (account: string): UserFull | undefined =>
+  db.prepare('SELECT * FROM users WHERE username = ? OR phone = ? OR email = ?').get(account, account, account) as
+    | UserFull
+    | undefined;
 
+/** 账密登录：账号 = 工号 / 手机号 / 邮箱 */
 router.post('/login', (req, res) => {
   const body = loginSchema.parse(req.body);
-  const user = db
-    .prepare('SELECT * FROM users WHERE username = ? AND password = ?')
-    .get(body.username, sha256(body.password)) as
-    | { id: number; username: string; password: string; name: string; role: string }
-    | undefined;
-  if (!user) {
-    res.status(401).json({ message: '用户名或密码错误' });
+  const user = findUserByAccount(body.account);
+  if (!user || user.password !== sha256(body.password)) {
+    res.status(401).json({ message: '账号或密码错误' });
     return;
   }
-  res.json({
-    token: signToken(user.id),
-    user: { id: user.id, username: user.username, name: user.name, role: user.role },
-  });
+  res.json({ token: signToken(user.id), user: safeUser(user) });
 });
 
 router.post('/register', (req, res) => {
   const body = registerSchema.parse(req.body);
-  const exists = db.prepare('SELECT id FROM users WHERE username = ?').get(body.username);
-  if (exists) {
-    res.status(409).json({ message: '用户名已存在' });
+  if (db.prepare('SELECT id FROM users WHERE username = ?').get(body.username)) {
+    res.status(409).json({ message: '工号已存在' });
+    return;
+  }
+  if (db.prepare('SELECT id FROM users WHERE phone = ?').get(body.phone)) {
+    res.status(409).json({ message: '该手机号已被注册' });
+    return;
+  }
+  if (body.email && db.prepare('SELECT id FROM users WHERE email = ?').get(body.email)) {
+    res.status(409).json({ message: '该邮箱已被注册' });
     return;
   }
   const info = db
-    .prepare('INSERT INTO users (username, password, name, role, created_at) VALUES (?, ?, ?, ?, ?)')
-    .run(body.username, sha256(body.password), body.name, body.role, fmtDateTime());
+    .prepare(
+      'INSERT INTO users (username, password, name, role, phone, email, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(body.username, sha256(body.password), body.name, body.role, body.phone, body.email ?? null, fmtDateTime());
   const id = Number(info.lastInsertRowid);
   // 与登录响应同构：注册即登录
   res.status(201).json({
@@ -60,17 +90,88 @@ router.post('/register', (req, res) => {
   });
 });
 
+/** 发送验证码（演示模式：明文码随响应返回，由前端展示） */
+router.post('/code/send', (req, res) => {
+  const body = sendCodeSchema.parse(req.body);
+  const user = findUserByAccount(body.account);
+  if (!user) {
+    res.status(404).json({ message: '该手机号/邮箱未绑定任何账号' });
+    return;
+  }
+  try {
+    const demoCode = sendCode(body.account, body.scene);
+    res.json({ demoCode, message: '验证码已发送（演示模式）' });
+  } catch (e) {
+    if (e instanceof CodeError) {
+      res.status(429).json({ message: e.message });
+      return;
+    }
+    throw e;
+  }
+});
+
+/** 验证码登录 */
+router.post('/login-by-code', (req, res) => {
+  const body = loginByCodeSchema.parse(req.body);
+  const user = findUserByAccount(body.account);
+  if (!user) {
+    res.status(404).json({ message: '该手机号/邮箱未绑定任何账号' });
+    return;
+  }
+  try {
+    verifyCode(body.account, 'login', body.code);
+  } catch (e) {
+    if (e instanceof CodeError) {
+      res.status(400).json({ message: e.message });
+      return;
+    }
+    throw e;
+  }
+  res.json({ token: signToken(user.id), user: safeUser(user) });
+});
+
+/** 找回密码：验证码校验通过后重置 */
+router.post('/forgot/reset', (req, res) => {
+  const body = forgotResetSchema.parse(req.body);
+  const user = findUserByAccount(body.account);
+  if (!user) {
+    res.status(404).json({ message: '该手机号/邮箱未绑定任何账号' });
+    return;
+  }
+  try {
+    verifyCode(body.account, 'reset', body.code);
+  } catch (e) {
+    if (e instanceof CodeError) {
+      res.status(400).json({ message: e.message });
+      return;
+    }
+    throw e;
+  }
+  db.prepare('UPDATE users SET password = ? WHERE id = ?').run(sha256(body.newPassword), user.id);
+  res.json({ message: '密码已重置，请使用新密码登录' });
+});
+
 router.get('/me', (req, res) => {
   const user = db
-    .prepare('SELECT id, username, name, role, gender, bio, avatar, created_at FROM users WHERE id = ?')
+    .prepare(
+      'SELECT id, username, name, role, gender, bio, avatar, phone, email, created_at FROM users WHERE id = ?',
+    )
     .get((req.user as ReqUser | undefined)?.id ?? -1) as MeRow | undefined;
   res.json({ user: user ?? null });
 });
 
-/** 修改个人资料：姓名必填；gender/bio/avatar 仅更新传入字段（传 null 表示清空） */
+/** 修改个人资料：姓名必填；gender/bio/avatar/phone/email 仅更新传入字段（传 null 表示清空） */
 router.put('/me', (req, res) => {
   const body = updateMeSchema.parse(req.body);
   const user = req.user as ReqUser;
+  if (body.phone) {
+    const taken = db.prepare('SELECT id FROM users WHERE phone = ? AND id != ?').get(body.phone, user.id);
+    if (taken) throw new AppError(409, '该手机号已被其他账号绑定');
+  }
+  if (body.email) {
+    const taken = db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(body.email, user.id);
+    if (taken) throw new AppError(409, '该邮箱已被其他账号绑定');
+  }
   const sets = ['name = ?'];
   const args: unknown[] = [body.name];
   if (body.gender !== undefined) {
@@ -85,9 +186,19 @@ router.put('/me', (req, res) => {
     sets.push('avatar = ?');
     args.push(body.avatar);
   }
+  if (body.phone !== undefined) {
+    sets.push('phone = ?');
+    args.push(body.phone);
+  }
+  if (body.email !== undefined) {
+    sets.push('email = ?');
+    args.push(body.email);
+  }
   db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...args, user.id);
   const updated = db
-    .prepare('SELECT id, username, name, role, gender, bio, avatar, created_at FROM users WHERE id = ?')
+    .prepare(
+      'SELECT id, username, name, role, gender, bio, avatar, phone, email, created_at FROM users WHERE id = ?',
+    )
     .get(user.id) as MeRow;
   res.json({ user: updated });
 });
@@ -105,6 +216,27 @@ router.put('/password', (req, res) => {
   }
   db.prepare('UPDATE users SET password = ? WHERE id = ?').run(sha256(body.newPassword), user.id);
   res.json({ message: '密码已更新' });
+});
+
+/**
+ * 注销账号：需验证当前密码；内置管理员不可注销。
+ * 删除用户行（历史病例/流转记录中的操作人姓名为快照冗余，注销后仍正常显示）。
+ */
+router.delete('/me', (req, res) => {
+  const body = deleteMeSchema.parse(req.body);
+  const user = req.user as ReqUser;
+  if (user.username === 'admin') {
+    throw new AppError(403, '内置管理员账号不可注销');
+  }
+  const row = db.prepare('SELECT password FROM users WHERE id = ?').get(user.id) as
+    | { password: string }
+    | undefined;
+  if (!row || row.password !== sha256(body.password)) {
+    res.status(400).json({ message: '密码错误' });
+    return;
+  }
+  db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+  res.json({ message: '账号已注销' });
 });
 
 export default router;

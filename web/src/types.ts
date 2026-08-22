@@ -15,6 +15,8 @@ export interface MeUser extends User {
   gender: '男' | '女' | null;
   bio: string;
   avatar: string | null;
+  phone: string | null;
+  email: string | null;
   created_at: string;
 }
 
