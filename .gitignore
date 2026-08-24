@@ -2,3 +2,6 @@ node_modules/
 server/data/
 web/dist/
 *.log
+
+# 临时文件(备用图/调试产物)
+.tmp*

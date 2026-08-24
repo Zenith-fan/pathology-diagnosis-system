@@ -138,6 +138,18 @@ export const aiReportDraftSchema = z.object({
     .optional(),
 });
 
+/** AI 辅助诊断：根据肉眼/镜下所见生成诊断草稿 */
+export const aiDiagnosisDraftSchema = z.object({
+  caseId: z.coerce.number().int().positive(),
+  grossDescription: z.string().max(4000).optional().default(''),
+  microscopicDescription: z.string().max(4000).optional().default(''),
+  /** 可选：镜下图片（视觉模型参考） */
+  images: z
+    .array(z.string().regex(/^data:image\/(png|jpe?g|gif|webp);base64,/, '图片格式不正确').max(700_000))
+    .max(3)
+    .optional(),
+});
+
 export const deleteMeSchema = z.object({
   password: z.string().min(1, '请填写当前密码'),
 });

@@ -5,7 +5,7 @@ import DiagnosisCategoryTag from './DiagnosisCategoryTag';
 import { toast } from './MessageBridge';
 import { DIAGNOSIS_CATEGORIES } from '../constants';
 import { compressImage } from '../utils/image';
-import { aiReportDraft } from '../api/ai';
+import { aiDiagnosisDraft, aiReportDraft } from '../api/ai';
 
 const { Text } = Typography;
 
@@ -142,29 +142,55 @@ export default function ReportForm({
 }) {
   const set = (patch: Partial<ReportFormValue>) => onChange({ ...value, ...patch });
 
-  /* ---------- AI 辅助草稿 ---------- */
+  /* ---------- AI 辅助草稿（肉眼/镜下描述 + 辅助诊断） ---------- */
   const [draftState, setDraftState] = useState<{
-    section: 'gross' | 'micro';
+    section: 'gross' | 'micro' | 'diagnosis';
     keywords: string;
     draft: string;
     useImages: boolean;
+    category?: string | null;
+    remark?: string;
   } | null>(null);
   const [drafting, setDrafting] = useState(false);
 
-  const sectionImages = (section: 'gross' | 'micro'): string[] =>
+  const sectionImages = (section: 'gross' | 'micro' | 'diagnosis'): string[] =>
     section === 'gross' ? value.grossImages : value.microImages;
 
   const generateDraft = async () => {
     if (!draftState) return;
-    if (!draftState.keywords.trim()) {
+    if (draftState.section !== 'diagnosis' && !draftState.keywords.trim()) {
       toast().warning('请先填写关键信息');
+      return;
+    }
+    if (draftState.section === 'diagnosis' && !value.grossDescription.trim() && !value.microscopicDescription.trim()) {
+      toast().warning('请先填写肉眼所见或镜下所见');
       return;
     }
     setDrafting(true);
     try {
       const imgs = draftState.useImages ? sectionImages(draftState.section).slice(0, 3) : undefined;
-      const r = await aiReportDraft(caseId, draftState.section, draftState.keywords.trim(), imgs);
-      setDraftState((s) => (s ? { ...s, draft: r.draft } : s));
+      const r =
+        draftState.section === 'diagnosis'
+          ? await aiDiagnosisDraft(
+              caseId,
+              { grossDescription: value.grossDescription, microscopicDescription: value.microscopicDescription },
+              imgs,
+            )
+          : await aiReportDraft(caseId, draftState.section, draftState.keywords.trim(), imgs);
+      setDraftState((s) =>
+        s
+          ? {
+              ...s,
+              draft: r.draft,
+              ...(draftState.section === 'diagnosis'
+                ? {
+                    category: (r as { category?: string | null }).category ?? null,
+                    remark: (r as { remark?: string }).remark ?? '',
+                  }
+                : {}),
+            }
+          : s,
+      );
     } catch {
       // 错误提示已由 api/client 统一处理
     } finally {
@@ -174,15 +200,28 @@ export default function ReportForm({
 
   const applyDraft = () => {
     if (!draftState || !draftState.draft.trim()) return;
-    const key = draftState.section === 'gross' ? 'grossDescription' : 'microscopicDescription';
+    const key =
+      draftState.section === 'gross'
+        ? 'grossDescription'
+        : draftState.section === 'micro'
+          ? 'microscopicDescription'
+          : 'diagnosis';
     const doFill = () => {
-      set({ [key]: draftState.draft } as Partial<ReportFormValue>);
+      // 诊断草稿同时带上 AI 建议的分类与备注
+      if (draftState.section === 'diagnosis') {
+        const patch: Partial<ReportFormValue> = { [key]: draftState.draft };
+        if (draftState.category) patch.diagnosisCategory = draftState.category;
+        if ((draftState.remark ?? '').trim()) patch.remarks = draftState.remark!.trim();
+        set(patch);
+      } else {
+        set({ [key]: draftState.draft } as Partial<ReportFormValue>);
+      }
       setDraftState(null);
     };
-    if (value[key].trim()) {
+    if (value[key].trim() || (draftState.section === 'diagnosis' && (draftState.remark ?? '').trim() && value.remarks.trim())) {
       Modal.confirm({
         title: '当前字段已有内容',
-        content: '确认用 AI 草稿覆盖原有内容吗？',
+        content: '确认用 AI 草稿覆盖原有内容吗？（诊断/备注中已有内容的相关字段会被替换）',
         okText: '覆盖',
         cancelText: '取消',
         onOk: doFill,
@@ -192,13 +231,13 @@ export default function ReportForm({
     }
   };
 
-  const aiLink = (section: 'gross' | 'micro') =>
+  const aiLink = (section: 'gross' | 'micro' | 'diagnosis', label = 'AI 辅助') =>
     !readOnly && (
       <a
         style={{ fontSize: 12, fontWeight: 400 }}
         onClick={() => setDraftState({ section, keywords: '', draft: '', useImages: sectionImages(section).length > 0 })}
       >
-        <RobotOutlined /> AI 辅助
+        <RobotOutlined /> {label}
       </a>
     );
 
@@ -251,7 +290,17 @@ export default function ReportForm({
         />
       </Form.Item>
       {imageArea(value.microImages, 'microImages')}
-      <Form.Item label={<span>病理诊断<span style={{ color: '#ff4d4f' }}> *</span></span>} style={{ marginBottom: 12 }}>
+      <Form.Item
+        label={
+          <Space size={10}>
+            <span>
+              病理诊断<span style={{ color: '#ff4d4f' }}> *</span>
+            </span>
+            {aiLink('diagnosis', 'AI 辅助诊断')}
+          </Space>
+        }
+        style={{ marginBottom: 12 }}
+      >
         <Input.TextArea
           value={value.diagnosis}
           onChange={(e) => set({ diagnosis: e.target.value })}
@@ -290,7 +339,9 @@ export default function ReportForm({
         title={
           <Space>
             <RobotOutlined style={{ color: '#1677ff' }} />
-            AI 辅助 · {draftState?.section === 'gross' ? '肉眼所见' : '镜下所见'}
+            {draftState?.section === 'diagnosis'
+              ? 'AI 辅助诊断'
+              : `AI 辅助 · ${draftState?.section === 'gross' ? '肉眼所见' : '镜下所见'}`}
           </Space>
         }
         open={!!draftState}
@@ -308,28 +359,46 @@ export default function ReportForm({
           </Button>,
         ]}
       >
-        <div style={{ marginBottom: 6, fontSize: 12, color: '#888' }}>
-          用一两句话描述观察要点（AI 会结合病例的标本类型/取材部位/临床诊断生成描述，可编辑后再填入）：
-        </div>
-        <Input
-          value={draftState?.keywords ?? ''}
-          onChange={(e) => setDraftState((s) => (s ? { ...s, keywords: e.target.value } : s))}
-          maxLength={200}
-          showCount
-          placeholder={
-            draftState?.section === 'gross'
-              ? '如：组织3块，最大者2cm×1.5cm，切面灰白质韧，边界尚清'
-              : '如：异型细胞呈巢团状浸润性生长，核分裂象易见，间质纤维增生'
-          }
-        />
+        {draftState?.section === 'diagnosis' ? (
+          <div style={{ marginBottom: 8, fontSize: 13, color: '#555', background: '#f6f8fa', padding: '8px 10px', borderRadius: 6 }}>
+            AI 将根据当前已填写的<b>肉眼所见 + 镜下所见</b>（及病例信息）生成病理诊断草稿。AI 仅为辅助参考，
+            <span style={{ color: '#cf1322' }}>最终诊断须由病理医师确定</span>。
+          </div>
+        ) : (
+          <>
+            <div style={{ marginBottom: 6, fontSize: 12, color: '#888' }}>
+              用一两句话描述观察要点（AI 会结合病例的标本类型/取材部位/临床诊断生成描述，可编辑后再填入）：
+            </div>
+            <Input
+              value={draftState?.keywords ?? ''}
+              onChange={(e) => setDraftState((s) => (s ? { ...s, keywords: e.target.value } : s))}
+              maxLength={200}
+              showCount
+              placeholder={
+                draftState?.section === 'gross'
+                  ? '如：组织3块，最大者2cm×1.5cm，切面灰白质韧，边界尚清'
+                  : '如：异型细胞呈巢团状浸润性生长，核分裂象易见，间质纤维增生'
+              }
+            />
+          </>
+        )}
         {draftState && sectionImages(draftState.section).length > 0 && (
           <div style={{ marginTop: 8 }}>
             <Checkbox
               checked={draftState.useImages}
               onChange={(e) => setDraftState((s) => (s ? { ...s, useImages: e.target.checked } : s))}
             >
-              参考已上传的图片（{sectionImages(draftState.section).length} 张，将使用视觉模型识别图片内容）
+              参考已上传的{draftState.section === 'gross' ? '' : '镜下'}图片（{sectionImages(draftState.section).length}{' '}
+              张，将使用视觉模型识别图片内容）
             </Checkbox>
+          </div>
+        )}
+        {draftState?.section === 'diagnosis' && draftState.category && (
+          <div style={{ marginTop: 12 }}>
+            <Text type="secondary" style={{ fontSize: 12, marginRight: 8 }}>
+              AI 建议分类（填入时自动选中，可手动改）：
+            </Text>
+            <DiagnosisCategoryTag category={draftState.category} />
           </div>
         )}
         {draftState?.draft && (
@@ -340,6 +409,19 @@ export default function ReportForm({
               onChange={(e) => setDraftState((s) => (s ? { ...s, draft: e.target.value } : s))}
               autoSize={{ minRows: 4, maxRows: 10 }}
             />
+            {draftState.section === 'diagnosis' && (
+              <>
+                <div style={{ margin: '12px 0 6px', fontSize: 12, color: '#888' }}>
+                  备注（填入「备注」字段，可清空后不填）：
+                </div>
+                <Input
+                  value={draftState.remark ?? ''}
+                  onChange={(e) => setDraftState((s) => (s ? { ...s, remark: e.target.value } : s))}
+                  maxLength={200}
+                  placeholder="AI 从「注：」行提取的建议，清空则不写入备注"
+                />
+              </>
+            )}
           </>
         )}
       </Modal>

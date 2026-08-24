@@ -68,6 +68,14 @@ export default function CaseListPage({ voided = false }: { voided?: boolean }) {
     load();
   }, [load]);
 
+  // 记住标本管理的查询状态(分页/筛选),供详情页「返回列表」恢复
+  useEffect(() => {
+    if (!voided) {
+      const q = searchParams.toString();
+      sessionStorage.setItem('casesLastQuery', q ? `?${q}` : '');
+    }
+  }, [searchParams, voided]);
+
   // 从 URL 恢复筛选（首次）
   useEffect(() => {
     form.setFieldsValue({

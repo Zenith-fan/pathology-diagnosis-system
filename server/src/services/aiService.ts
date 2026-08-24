@@ -140,3 +140,62 @@ ${images?.length ? '- 病理图片已随消息附上：请观察图片并结合�
 
   return callLlm(msgs, cfg, images?.length ? cfg.visionModel : cfg.model);
 }
+
+/** AI 辅助诊断：根据已填写的肉眼/镜下所见（及镜下图片）生成病理诊断草稿 + 诊断分类 */
+export async function aiDiagnosisDraft(
+  caseId: number,
+  report: { grossDescription: string; microscopicDescription: string },
+  images?: string[],
+): Promise<{ draft: string; remark: string; category: string | null }> {
+  const row = db
+    .prepare('SELECT specimen_type, body_site, clinical_diagnosis FROM cases WHERE id = ?')
+    .get(caseId) as { specimen_type: string; body_site: string; clinical_diagnosis: string } | undefined;
+  if (!row) throw new AppError(404, '病例不存在');
+  const cfg = loadAiConfig();
+  if (!cfg) throw new AppError(503, 'AI 助手未配置（缺少 server/data/ai-config.json 中的 apiKey）');
+
+  if (!report.grossDescription.trim() && !report.microscopicDescription.trim()) {
+    throw new AppError(400, '请先填写肉眼所见或镜下所见，再让 AI 生成诊断');
+  }
+
+  const prompt = `请根据以下病理检查信息，给出病理诊断意见草稿。
+- 标本类型：${row.specimen_type}
+- 取材部位：${row.body_site}
+- 临床诊断：${row.clinical_diagnosis || '未提供'}
+- 肉眼所见：${report.grossDescription.trim() || '（未填写）'}
+- 镜下所见：${report.microscopicDescription.trim() || '（未填写）'}
+${images?.length ? '- 镜下图片已随消息附上，请一并参考。\n' : ''}
+要求：符合中文病理诊断报告书写规范；直接给出最可能的诊断结论（可含分级/分期等关键要素），必要时可附一句鉴别提示；80 字以内；只输出诊断正文，不要标题、编号或解释；这是给病理医师的辅助参考草稿，不是最终诊断。
+
+输出格式（第一行诊断，可选第二行提示，最后一行必须是分类，格式严格照抄）：
+诊断：…
+（如需）注：…
+分类：恶性
+
+其中「分类」只能从这五个词中选一个：恶性、良性、交界性、炎症、其他。示例：
+诊断：(乙状结肠)管状腺瘤伴低级别上皮内瘤变，基底切缘阴性。
+注：建议随访复查。
+分类：良性`;
+
+  const msgs = images?.length
+    ? [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            ...images.slice(0, 3).map((url) => ({ type: 'image_url', image_url: { url } })),
+          ],
+        },
+      ]
+    : [{ role: 'user', content: prompt }];
+
+  const reply = await callLlm(msgs, cfg, images?.length ? cfg.visionModel : cfg.model);
+  // 解析并摘除「分类：」行与「注：」行（注 → 备注）
+  const m = reply.match(/分类[：:]\s*(恶性|良性|交界性|炎症|其他)/);
+  const category = m?.[1] ?? null;
+  let text = category && m ? reply.replace(m[0], '') : reply;
+  const nm = text.match(/(?:^|\n)\s*注[：:]\s*([^\n]+)/);
+  const remark = nm?.[1]?.trim() ?? '';
+  if (nm) text = text.replace(nm[0], '');
+  return { draft: text.trim(), remark, category };
+}

@@ -198,7 +198,13 @@ export default function CaseDetailPage() {
           </Space>
         }
         extra={
-          <Button onClick={() => navigate('/cases')}>
+          <Button
+            onClick={() => {
+              // 返回标本管理时恢复上次的分页/筛选
+              const q = sessionStorage.getItem('casesLastQuery');
+              navigate(`/cases${q || ''}`);
+            }}
+          >
             返回列表
           </Button>
         }
