@@ -38,10 +38,16 @@ export const createCaseSchema = createCaseBase.refine((v) => v.patientId != null
 
 export const updateCaseSchema = createCaseBase.omit({ patientId: true, newPatient: true });
 
-const imageDataUrl = z
+// 报告图片:新上传的 dataURL,或已落盘的 /api/uploads/<随机名> 路径(文件存储方案)
+const imageRef = z
   .string()
-  .regex(/^data:image\/(png|jpe?g|gif|webp);base64,/, '图片格式不正确')
-  .max(700_000, '单张图片过大');
+  .max(700_000)
+  .refine(
+    (v) =>
+      /^data:image\/(png|jpe?g|gif|webp);base64,/.test(v) ||
+      /^\/api\/uploads\/[A-Za-z0-9_-]{8,40}\.(png|jpe?g|gif|webp)$/.test(v),
+    '图片格式不正确',
+  );
 
 export const reportSchema = z.object({
   grossDescription: z.string().max(4000).optional(),
@@ -49,8 +55,8 @@ export const reportSchema = z.object({
   diagnosis: z.string().max(2000).optional(),
   remarks: z.string().max(1000).optional(),
   diagnosisCategory: z.enum(DIAGNOSIS_CATEGORIES).nullable().optional(),
-  grossImages: z.array(imageDataUrl).max(6, '肉眼所见最多 6 张图片').optional(),
-  microImages: z.array(imageDataUrl).max(6, '镜下所见最多 6 张图片').optional(),
+  grossImages: z.array(imageRef).max(6, '肉眼所见最多 6 张图片').optional(),
+  microImages: z.array(imageRef).max(6, '镜下所见最多 6 张图片').optional(),
 });
 
 export const transitionSchema = z.object({
@@ -134,10 +140,7 @@ export const aiReportDraftSchema = z.object({
   section: z.enum(['gross', 'micro']),
   keywords: z.string().trim().min(1, '请填写关键信息').max(200),
   /** 可选：随报告图片一起生成描述（视觉模型），最多 3 张 */
-  images: z
-    .array(z.string().regex(/^data:image\/(png|jpe?g|gif|webp);base64,/, '图片格式不正确').max(700_000))
-    .max(3)
-    .optional(),
+  images: z.array(imageRef).max(3).optional(),
 });
 
 /** AI 辅助诊断：根据肉眼/镜下所见生成诊断草稿 */
@@ -146,10 +149,7 @@ export const aiDiagnosisDraftSchema = z.object({
   grossDescription: z.string().max(4000).optional().default(''),
   microscopicDescription: z.string().max(4000).optional().default(''),
   /** 可选：镜下图片（视觉模型参考） */
-  images: z
-    .array(z.string().regex(/^data:image\/(png|jpe?g|gif|webp);base64,/, '图片格式不正确').max(700_000))
-    .max(3)
-    .optional(),
+  images: z.array(imageRef).max(3).optional(),
 });
 
 export const deleteMeSchema = z.object({

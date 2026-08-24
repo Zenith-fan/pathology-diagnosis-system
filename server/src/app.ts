@@ -13,10 +13,13 @@ import patientsRoutes from './routes/patients';
 import casesRoutes from './routes/cases';
 import statsRoutes from './routes/stats';
 import aiRoutes from './routes/ai';
+import { uploadsDir } from './utils/imageStore';
 
 initDb();
 
 const app = express();
+// 报告图片静态服务(随机文件名,置于 /api 鉴权守卫之前)——数据库仅存 /api/uploads/<名> 相对路径
+app.use('/api/uploads', express.static(uploadsDir));
 // CORS 白名单:默认仅允许本机开发来源;生产环境通过 CORS_ORIGINS 环境变量配置域名白名单(逗号分隔)
 const corsOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173,http://127.0.0.1:5173')
   .split(',')

@@ -23,7 +23,19 @@ export interface DashboardData {
 
 const PENDING_STATUSES = ['待取材', '待制片', '待初诊', '待审核'];
 
+/** 看板内存缓存:TTL 60s,避免每次全表扫描(数据变更最多延迟 60 秒可见) */
+const CACHE_TTL_MS = 60_000;
+const cache = new Map<number, { data: DashboardData; at: number }>();
+
 export function dashboard(year: number): DashboardData {
+  const hit = cache.get(year);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data;
+  const data = computeDashboard(year);
+  cache.set(year, { data, at: Date.now() });
+  return data;
+}
+
+function computeDashboard(year: number): DashboardData {
   const from = `${year}-01-01 00:00:00`;
   const to = `${year}-12-31 23:59:59`;
 

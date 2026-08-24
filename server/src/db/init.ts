@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db } from './index';
 import { seed } from './seed';
+import { migrateReportsImagesToFiles } from '../utils/imageStore';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -14,6 +15,8 @@ export function initDb(): void {
   migrateReportsTable();
   const n = (db.prepare('SELECT COUNT(*) AS n FROM cases').get() as { n: number }).n;
   if (n === 0) seed();
+  // 内嵌 dataURL 图片迁移落盘(幂等;置于 seed 之后,首次建库的种子图片同轮即落盘)
+  migrateReportsImagesToFiles();
 }
 
 /** 老库平滑升级：users 表补齐新列（幂等），并给预置账号回填演示联系方式 */
