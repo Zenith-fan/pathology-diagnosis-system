@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { db } from '../db';
-import { sha256 } from '../utils/password';
+import { hashPassword, verifyPassword } from '../utils/password';
 import { signToken } from '../utils/token';
 import { fmtDateTime } from '../utils/datetime';
 import { CodeError, sendCode, verifyCode } from '../utils/verifyCode';
+import { RateLimitError, checkLoginAllowed, recordFailure, recordSuccess } from '../utils/loginLimiter';
 import { AppError } from '../middleware/error';
 import {
   changePasswordSchema,
@@ -52,13 +53,30 @@ const findUserByAccount = (account: string): UserFull | undefined =>
     | UserFull
     | undefined;
 
-/** 账密登录：账号 = 工号 / 手机号 / 邮箱 */
+/** 账密登录：账号 = 工号 / 手机号 / 邮箱；限流防暴力破解；旧 SHA-256 散列透明升级为 bcrypt */
 router.post('/login', (req, res) => {
   const body = loginSchema.parse(req.body);
+  const ip = req.ip ?? 'unknown';
+  try {
+    checkLoginAllowed(body.account, ip);
+  } catch (e) {
+    if (e instanceof RateLimitError) {
+      res.status(429).json({ message: e.message });
+      return;
+    }
+    throw e;
+  }
   const user = findUserByAccount(body.account);
-  if (!user || user.password !== sha256(body.password)) {
+  const verified = user ? verifyPassword(body.password, user.password) : null;
+  if (!user || verified === null) {
+    recordFailure(body.account, ip);
     res.status(401).json({ message: '账号或密码错误' });
     return;
+  }
+  recordSuccess(body.account, ip);
+  // 旧散列透明升级入库
+  if (verified !== user.password) {
+    db.prepare('UPDATE users SET password = ? WHERE id = ?').run(verified, user.id);
   }
   res.json({ token: signToken(user.id), user: safeUser(user) });
 });
@@ -81,7 +99,7 @@ router.post('/register', (req, res) => {
     .prepare(
       'INSERT INTO users (username, password, name, role, phone, email, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     )
-    .run(body.username, sha256(body.password), body.name, body.role, body.phone, body.email ?? null, fmtDateTime());
+    .run(body.username, hashPassword(body.password), body.name, body.role, body.phone, body.email ?? null, fmtDateTime());
   const id = Number(info.lastInsertRowid);
   // 与登录响应同构：注册即登录
   res.status(201).json({
@@ -147,7 +165,7 @@ router.post('/forgot/reset', (req, res) => {
     }
     throw e;
   }
-  db.prepare('UPDATE users SET password = ? WHERE id = ?').run(sha256(body.newPassword), user.id);
+  db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashPassword(body.newPassword), user.id);
   res.json({ message: '密码已重置，请使用新密码登录' });
 });
 
@@ -210,11 +228,11 @@ router.put('/password', (req, res) => {
   const row = db.prepare('SELECT password FROM users WHERE id = ?').get(user.id) as
     | { password: string }
     | undefined;
-  if (!row || row.password !== sha256(body.oldPassword)) {
+  if (!row || verifyPassword(body.oldPassword, row.password) === null) {
     res.status(400).json({ message: '原密码错误' });
     return;
   }
-  db.prepare('UPDATE users SET password = ? WHERE id = ?').run(sha256(body.newPassword), user.id);
+  db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashPassword(body.newPassword), user.id);
   res.json({ message: '密码已更新' });
 });
 
@@ -231,7 +249,7 @@ router.delete('/me', (req, res) => {
   const row = db.prepare('SELECT password FROM users WHERE id = ?').get(user.id) as
     | { password: string }
     | undefined;
-  if (!row || row.password !== sha256(body.password)) {
+  if (!row || verifyPassword(body.password, row.password) === null) {
     res.status(400).json({ message: '密码错误' });
     return;
   }

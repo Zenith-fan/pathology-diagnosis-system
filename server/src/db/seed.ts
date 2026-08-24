@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db } from './index';
-import { sha256 } from '../utils/password';
+import { hashPassword } from '../utils/password';
 import { fmtDateTime } from '../utils/datetime';
 import type { Role, SpecimenType, Status } from '../domain/enums';
 
@@ -330,7 +330,7 @@ export function seed(): void {
   );
   const ids = new Map<string, number>();
   USERS.forEach((u) => {
-    const info = insertUser.run(u.username, sha256('123456'), u.name, u.role, userCreatedAt);
+    const info = insertUser.run(u.username, hashPassword('123456'), u.name, u.role, userCreatedAt);
     ids.set(u.name, Number(info.lastInsertRowid));
   });
   const tech: Operator = { id: ids.get('王技师')!, name: '王技师', role: '技师' };

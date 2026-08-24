@@ -438,7 +438,7 @@ export default function LoginPage() {
               </Form.Item>
               <Form.Item name="role" rules={[{ required: true, message: '请选择角色' }]}>
                 <Select
-                  placeholder="选择角色"
+                  placeholder="选择角色（管理员账号由系统预置，不可自助注册）"
                   options={SELF_REGISTER_ROLES.map((r) => ({ label: r, value: r }))}
                 />
               </Form.Item>
