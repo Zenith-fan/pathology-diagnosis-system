@@ -1,4 +1,4 @@
-import { post } from './client';
+import { del, get, post } from './client';
 import type { DiagnosisCategory } from '../types';
 
 export interface AiMessage {
@@ -6,8 +6,30 @@ export interface AiMessage {
   content: string;
 }
 
-export function aiChat(messages: AiMessage[]): Promise<{ reply: string }> {
-  return post('/ai/chat', { messages });
+export interface AiConversation {
+  id: number;
+  title: string;
+  updated_at: string;
+  message_count: number;
+}
+
+export function aiChat(
+  messages: AiMessage[],
+  conversationId?: number,
+): Promise<{ reply: string; conversationId: number; openCase?: { caseId: number; pathologyNo: string } }> {
+  return post('/ai/chat', { messages, conversationId });
+}
+
+export function fetchConversations(): Promise<{ list: AiConversation[] }> {
+  return get('/ai/conversations');
+}
+
+export function fetchConversationMessages(id: number): Promise<{ list: AiMessage[] }> {
+  return get(`/ai/conversations/${id}/messages`);
+}
+
+export function deleteConversation(id: number): Promise<{ message: string }> {
+  return del(`/ai/conversations/${id}`);
 }
 
 export function aiReportDraft(

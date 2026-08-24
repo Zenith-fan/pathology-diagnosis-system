@@ -125,6 +125,8 @@ export const aiChatSchema = z.object({
     )
     .min(1)
     .max(40),
+  /** 会话 ID:传入则续写该会话,不传则新建 */
+  conversationId: z.coerce.number().int().positive().optional(),
 });
 
 export const aiReportDraftSchema = z.object({

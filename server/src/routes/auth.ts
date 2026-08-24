@@ -236,6 +236,9 @@ router.delete('/me', (req, res) => {
     return;
   }
   db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+  // 一并清理该用户的 AI 会话
+  db.prepare('DELETE FROM ai_messages WHERE conversation_id IN (SELECT id FROM ai_conversations WHERE user_id = ?)').run(user.id);
+  db.prepare('DELETE FROM ai_conversations WHERE user_id = ?').run(user.id);
   res.json({ message: '账号已注销' });
 });
 
