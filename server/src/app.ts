@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -14,17 +15,26 @@ import casesRoutes from './routes/cases';
 import statsRoutes from './routes/stats';
 import aiRoutes from './routes/ai';
 import { uploadsDir } from './utils/imageStore';
+import { config } from './config';
+import pinoHttp from 'pino-http';
+import { logger } from './utils/logger';
 
 initDb();
 
 const app = express();
+// 结构化访问日志:每请求分配 reqId(响应头 X-Request-Id),level/耗时/状态一体输出
+app.use(
+  pinoHttp({
+    logger,
+    genReqId: () => crypto.randomUUID().slice(0, 8),
+    customSuccessMessage: (req, res) => `${req.method} ${req.url} ${res.statusCode}`,
+    customErrorMessage: (req, res, err) => `${req.method} ${req.url} ${res.statusCode}: ${err.message}`,
+  }),
+);
 // 报告图片静态服务(随机文件名,置于 /api 鉴权守卫之前)——数据库仅存 /api/uploads/<名> 相对路径
 app.use('/api/uploads', express.static(uploadsDir));
-// CORS 白名单:默认仅允许本机开发来源;生产环境通过 CORS_ORIGINS 环境变量配置域名白名单(逗号分隔)
-const corsOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173,http://127.0.0.1:5173')
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean);
+// CORS 白名单(config.ts 统一管理,.env 的 CORS_ORIGINS 可覆盖)
+const corsOrigins = config.corsOrigins;
 app.use(
   cors({
     origin(origin, callback) {

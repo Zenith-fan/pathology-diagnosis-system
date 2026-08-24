@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { findTransition, type Action, type Status, SPECIMEN_TYPES } from '../domain/enums';
+import { findTransition, canEditReport, type Action, type Status, type Role, SPECIMEN_TYPES } from '../domain/enums';
 import { AppError } from '../middleware/error';
 import { fmtDateTime } from '../utils/datetime';
 import { normalizeImageList } from '../utils/imageStore';
@@ -230,16 +230,6 @@ export interface ReportInput {
   microImages?: string[];
 }
 
-/** 各状态下有权编辑报告的角色（提交初诊/审核时可随流转一并修改） */
-const REPORT_EDITABLE: Record<Status, readonly string[]> = {
-  待取材: [],
-  待制片: [],
-  待初诊: ['初检医师', '管理员'],
-  待审核: ['初检医师', '审核医师', '管理员'],
-  已签发: [],
-  已作废: [],
-};
-
 function applyReport(caseId: number, input: ReportInput): void {
   db.prepare(
     `UPDATE reports SET
@@ -267,8 +257,7 @@ function applyReport(caseId: number, input: ReportInput): void {
 export function saveReportDraft(caseId: number, input: ReportInput, user: ReqUser): CaseDetail {
   const row = db.prepare('SELECT * FROM cases WHERE id = ?').get(caseId) as CaseRow | undefined;
   if (!row) throw new AppError(404, '病例不存在');
-  const allowed = REPORT_EDITABLE[row.status as Status];
-  if (!allowed.includes(user.role)) {
+  if (!canEditReport(row.status as Status, user.role as Role)) {
     throw new AppError(403, `当前状态（${row.status}）下您的角色无权编辑报告`);
   }
   applyReport(caseId, input);
@@ -297,8 +286,7 @@ export function transitionCase(
     }
 
     if (report) {
-      const allowed = REPORT_EDITABLE[row.status as Status];
-      if (!allowed.includes(user.role)) {
+      if (!canEditReport(row.status as Status, user.role as Role)) {
         throw new AppError(403, `当前状态（${row.status}）下您的角色无权编辑报告`);
       }
       applyReport(caseId, report);

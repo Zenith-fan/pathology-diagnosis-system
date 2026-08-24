@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db } from '../db';
+import { logger } from './logger';
 import { dataDir, ensureDataDir } from '../db/paths';
 
 /**
@@ -25,11 +26,11 @@ export async function runBackup(): Promise<string | null> {
   try {
     await db.backup(dest);
   } catch (e) {
-    console.error('数据库备份失败:', e instanceof Error ? e.message : e);
+    logger.error({ err: e instanceof Error ? e.message : String(e) }, '数据库备份失败');
     return null;
   }
   pruneOldBackups();
-  console.log(`数据库已备份: ${dest}`);
+  logger.info({ dest }, '数据库已备份');
   return dest;
 }
 

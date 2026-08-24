@@ -1,0 +1,91 @@
+import { db } from './index';
+
+/**
+ * 版本化数据库迁移:PRAGMA user_version 记录当前版本,启动时按序执行 version 更大的迁移。
+ * 每个迁移 = { version, name, up },只追加不修改,事务内执行并更新版本号。
+ * (零依赖实现 umzug 式管理;历史手写的 PRAGMA table_info 判断已收编为 v1/v2)
+ */
+
+interface Migration {
+  version: number;
+  name: string;
+  up: () => void;
+}
+
+const MIGRATIONS: Migration[] = [
+  {
+    version: 1,
+    name: 'users 个人中心字段(gender/bio/avatar/phone/email) + 预置账号联系方式回填',
+    up: () => {
+      const cols = new Set(
+        (db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>).map((c) => c.name),
+      );
+      if (!cols.has('gender')) db.exec("ALTER TABLE users ADD COLUMN gender TEXT CHECK (gender IN ('男','女'))");
+      if (!cols.has('bio')) db.exec("ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''");
+      if (!cols.has('avatar')) db.exec('ALTER TABLE users ADD COLUMN avatar TEXT');
+      if (!cols.has('phone')) db.exec('ALTER TABLE users ADD COLUMN phone TEXT');
+      if (!cols.has('email')) db.exec('ALTER TABLE users ADD COLUMN email TEXT');
+      const DEMO_CONTACTS: Array<[string, string, string]> = [
+        ['tech1', '13800000001', 'tech1@demo.hosp.cn'],
+        ['patho1', '13800000002', 'patho1@demo.hosp.cn'],
+        ['patho2', '13800000003', 'patho2@demo.hosp.cn'],
+        ['admin', '13800000004', 'admin@demo.hosp.cn'],
+      ];
+      for (const [username, phone, email] of DEMO_CONTACTS) {
+        db.prepare(
+          'UPDATE users SET phone = ?, email = ? WHERE username = ? AND phone IS NULL AND email IS NULL',
+        ).run(phone, email, username);
+      }
+    },
+  },
+  {
+    version: 2,
+    name: 'reports 报告图片列(gross_images/micro_images)',
+    up: () => {
+      const cols = new Set(
+        (db.prepare('PRAGMA table_info(reports)').all() as Array<{ name: string }>).map((c) => c.name),
+      );
+      if (!cols.has('gross_images')) db.exec("ALTER TABLE reports ADD COLUMN gross_images TEXT NOT NULL DEFAULT '[]'");
+      if (!cols.has('micro_images')) db.exec("ALTER TABLE reports ADD COLUMN micro_images TEXT NOT NULL DEFAULT '[]'");
+    },
+  },
+  {
+    version: 3,
+    name: 'AI 会话表(ai_conversations/ai_messages)',
+    up: () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS ai_conversations (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL REFERENCES users(id),
+          title TEXT NOT NULL DEFAULT '新会话',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_conv_user ON ai_conversations(user_id);
+        CREATE TABLE IF NOT EXISTS ai_messages (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          conversation_id INTEGER NOT NULL REFERENCES ai_conversations(id),
+          role TEXT NOT NULL CHECK (role IN ('user','assistant')),
+          content TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_msg_conv ON ai_messages(conversation_id);
+      `);
+    },
+  },
+];
+
+/** 启动时执行:应用所有 version > user_version 的迁移 */
+export function runMigrations(): void {
+  const current = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+  const pending = MIGRATIONS.filter((m) => m.version > current);
+  if (pending.length === 0) return;
+  for (const m of pending) {
+    const txn = db.transaction(() => {
+      m.up();
+      db.pragma(`user_version = ${m.version}`);
+    });
+    txn();
+    console.log(`迁移 v${m.version}: ${m.name}`);
+  }
+}

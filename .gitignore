@@ -5,3 +5,6 @@ web/dist/
 
 # 临时文件(备用图/调试产物)
 .tmp*
+
+# 环境变量(含密钥类配置,不入库;模板见 server/.env.example)
+server/.env

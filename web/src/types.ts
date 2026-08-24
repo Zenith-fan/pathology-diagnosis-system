@@ -1,15 +1,8 @@
-export type Role = '技师' | '初检医师' | '审核医师' | '管理员';
-export type Status = '待取材' | '待制片' | '待初诊' | '待审核' | '已签发' | '已作废';
-export type SpecimenType = '常规石蜡' | '冰冻切片' | '细胞学' | '免疫组化';
-export type DiagnosisCategory = '恶性' | '良性' | '交界性' | '炎症' | '其他';
-export type Action = 'sample' | 'prepare' | 'submit-diagnosis' | 'approve' | 'reject' | 'void';
+// 领域类型唯一真源在 shared/src/domain(前后端共享),此处再导出保持引用稳定
+export type { Role, Status, SpecimenType, DiagnosisCategory, Action } from '@shared/domain';
+export type { User, Patient, CaseEvent, PageResult } from '@shared/domain';
 
-export interface User {
-  id: number;
-  username: string;
-  name: string;
-  role: Role;
-}
+import type { DiagnosisCategory, SpecimenType, Status, Role, CaseEvent, User } from '@shared/domain';
 
 export interface MeUser extends User {
   gender: '男' | '女' | null;
@@ -18,17 +11,6 @@ export interface MeUser extends User {
   phone: string | null;
   email: string | null;
   created_at: string;
-}
-
-export interface Patient {
-  id: number;
-  name: string;
-  gender: string;
-  age: number;
-  age_unit: string;
-  created_at?: string;
-  case_count?: number;
-  last_received_at?: string | null;
 }
 
 export interface CaseRow {
@@ -74,18 +56,6 @@ export interface Report {
   issued_at: string | null;
 }
 
-export interface CaseEvent {
-  id: number;
-  case_id: number;
-  action: string;
-  from_status: string | null;
-  to_status: string;
-  operator_name: string;
-  operator_role: string;
-  remark: string;
-  created_at: string;
-}
-
 export interface CaseDetail {
   caseRow: CaseRow;
   report: Report;
@@ -125,13 +95,8 @@ export interface Meta {
   specimenTypes: SpecimenType[];
   diagnosisCategories: DiagnosisCategory[];
   roles: Role[];
-  users: User[];
+  users: import('@shared/domain').User[];
   departments: string[];
-}
-
-export interface PageResult<T> {
-  list: T[];
-  total: number;
 }
 
 export interface MyActivity extends CaseEvent {

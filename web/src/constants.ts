@@ -1,12 +1,17 @@
-import type { Action, DiagnosisCategory, Role, SpecimenType, Status } from './types';
+// 枚举与状态机的唯一真源在 shared/src/domain(前后端共享),此处再导出保持既有引用稳定
+export {
+  STATUSES,
+  SPECIMEN_TYPES,
+  DIAGNOSIS_CATEGORIES,
+  SELF_REGISTER_ROLES,
+  VISIT_TYPES,
+  AGE_UNITS,
+  TRANSITIONS,
+  allowedActions,
+  canEditReport,
+} from '@shared/domain';
 
-export const STATUSES: Status[] = ['待取材', '待制片', '待初诊', '待审核', '已签发', '已作废'];
-export const SPECIMEN_TYPES: SpecimenType[] = ['常规石蜡', '冰冻切片', '细胞学', '免疫组化'];
-export const DIAGNOSIS_CATEGORIES: DiagnosisCategory[] = ['恶性', '良性', '交界性', '炎症', '其他'];
-/** 与 server domain/enums.ts 同构：可自助注册的角色（管理员不可自助注册） */
-export const SELF_REGISTER_ROLES: Role[] = ['技师', '初检医师', '审核医师'];
-export const VISIT_TYPES = ['住院', '门诊'] as const;
-export const AGE_UNITS = ['岁', '月', '天'] as const;
+import type { Action, DiagnosisCategory, Role, SpecimenType, Status } from '@shared/domain';
 
 export const STATUS_COLOR: Record<Status, string> = {
   待取材: 'gold',
@@ -32,40 +37,6 @@ export const SPECIMEN_COLOR: Record<SpecimenType, string> = {
   细胞学: '#1baf7a',
   免疫组化: '#eda100',
 };
-
-export interface TransitionRule {
-  from: Status;
-  action: Action;
-  to: Status;
-  roles: Role[];
-  requireRemark: boolean;
-}
-
-/** 与 server domain/enums.ts 同构：前端按钮显隐的依据（后端仍强校验） */
-export const TRANSITIONS: TransitionRule[] = [
-  { from: '待取材', action: 'sample', to: '待制片', roles: ['技师', '管理员'], requireRemark: false },
-  { from: '待制片', action: 'prepare', to: '待初诊', roles: ['技师', '管理员'], requireRemark: false },
-  { from: '待初诊', action: 'submit-diagnosis', to: '待审核', roles: ['初检医师', '管理员'], requireRemark: false },
-  { from: '待审核', action: 'approve', to: '已签发', roles: ['审核医师', '管理员'], requireRemark: false },
-  { from: '待审核', action: 'reject', to: '待初诊', roles: ['审核医师', '管理员'], requireRemark: true },
-  { from: '待取材', action: 'void', to: '已作废', roles: ['技师', '初检医师', '审核医师', '管理员'], requireRemark: true },
-  { from: '待制片', action: 'void', to: '已作废', roles: ['技师', '初检医师', '审核医师', '管理员'], requireRemark: true },
-  { from: '待初诊', action: 'void', to: '已作废', roles: ['技师', '初检医师', '审核医师', '管理员'], requireRemark: true },
-  { from: '待审核', action: 'void', to: '已作废', roles: ['技师', '初检医师', '审核医师', '管理员'], requireRemark: true },
-  { from: '已签发', action: 'void', to: '已作废', roles: ['管理员'], requireRemark: true },
-];
-
-/** 当前状态 × 当前角色 可执行的动作 */
-export function allowedActions(status: Status, role: Role): TransitionRule[] {
-  if (!status) return [];
-  return TRANSITIONS.filter((t) => t.from === status && t.roles.includes(role));
-}
-
-export function canEditReport(status: Status, role: Role): boolean {
-  if (status === '待初诊') return role === '初检医师' || role === '管理员';
-  if (status === '待审核') return role === '初检医师' || role === '审核医师' || role === '管理员';
-  return false;
-}
 
 export const ACTION_LABEL: Record<Action, string> = {
   sample: '完成取材',
