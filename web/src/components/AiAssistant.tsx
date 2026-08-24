@@ -1,7 +1,17 @@
-import { Alert, Button, Drawer, FloatButton, Input, Space, Typography } from 'antd';
-import { ClearOutlined, RobotOutlined, SendOutlined } from '@ant-design/icons';
-import { useEffect, useRef, useState } from 'react';
-import { aiChat, type AiMessage } from '../api/ai';
+import { Alert, Button, Drawer, Empty, FloatButton, Input, Popconfirm, Space, Spin, Typography } from 'antd';
+import { ClearOutlined, DeleteOutlined, HistoryOutlined, LeftOutlined, PlusOutlined, RobotOutlined, SendOutlined } from '@ant-design/icons';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  aiChat,
+  deleteConversation,
+  fetchConversationMessages,
+  fetchConversations,
+  type AiConversation,
+  type AiMessage,
+} from '../api/ai';
+import { toast } from './MessageBridge';
 
 const { Text } = Typography;
 
@@ -13,14 +23,48 @@ interface UiMessage extends AiMessage {
 const WELCOME: UiMessage = {
   id: 0,
   role: 'assistant',
-  content:
-    '你好，我是病理系统的 AI 小助手 🤖 可以问我系统的使用问题，例如：\n· 为什么报告填写不了？\n· 怎么作废病例？\n· 报告怎么上传图片？',
+  content: '直接对我说 🤖\n· 打开 2026-00023\n· 查一下张伟\n· 把 2026-00023 完成取材\n· 帮我登记一个新送检\n· 我有哪些待办',
 };
 
-/** 全局悬浮 AI 聊天窗（会话仅存于内存，刷新即清空） */
+/** 渲染消息内文:[文本](/cases/123) 形式的内部链接可点击(白名单校验,其余按普通文本) */
+function renderContent(text: string, linkColor: string, onLink: (path: string) => void): ReactNode[] {
+  const parts: ReactNode[] = [];
+  const re = /\[([^\]]+)\]\(([^)]+)\)/g;
+  let last = 0;
+  let key = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    const label = m[1];
+    const href = m[2];
+    if (/^\/cases\/\d+$/.test(href)) {
+      parts.push(
+        <a
+          key={key++}
+          onClick={() => onLink(href)}
+          style={{ color: linkColor, textDecoration: 'underline', cursor: 'pointer', fontWeight: 600 }}
+        >
+          {label}
+        </a>,
+      );
+    } else {
+      parts.push(<span key={key++}>{label}</span>);
+    }
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
+/** 全局悬浮 AI 操作助手(会话持久化到数据库,跨设备可续) */
 export default function AiAssistant() {
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [panel, setPanel] = useState<'chat' | 'history'>('chat');
   const [messages, setMessages] = useState<UiMessage[]>([WELCOME]);
+  const [conversationId, setConversationId] = useState<number | null>(null);
+  const [conversations, setConversations] = useState<AiConversation[]>([]);
+  const [loadingHist, setLoadingHist] = useState(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
@@ -31,21 +75,79 @@ export default function AiAssistant() {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, sending]);
 
+  const loadConversations = useCallback(async () => {
+    setLoadingHist(true);
+    try {
+      const r = await fetchConversations();
+      setConversations(r.list);
+    } catch {
+      // 统一错误提示
+    } finally {
+      setLoadingHist(false);
+    }
+  }, []);
+
+  const openHistory = () => {
+    setPanel('history');
+    loadConversations();
+  };
+
+  const newConversation = () => {
+    setMessages([WELCOME]);
+    setConversationId(null);
+    setUnavailable(false);
+    setPanel('chat');
+  };
+
+  const openConversation = async (id: number) => {
+    try {
+      const r = await fetchConversationMessages(id);
+      setMessages(
+        r.list.map((m) => {
+          idRef.current += 1;
+          return { id: idRef.current, role: m.role, content: m.content };
+        }),
+      );
+      setConversationId(id);
+      setUnavailable(false);
+      setPanel('chat');
+    } catch {
+      // 统一错误提示
+    }
+  };
+
+  const removeConversation = async (id: number) => {
+    try {
+      await deleteConversation(id);
+      if (conversationId === id) newConversation();
+      loadConversations();
+    } catch {
+      // 统一错误提示
+    }
+  };
+
   const send = async () => {
     const text = input.trim();
     if (!text || sending) return;
     setInput('');
     setUnavailable(false);
-    setMessages((prev) => [...prev, { id: ++idRef.current, role: 'user', content: text }]);
+    const userMsg: UiMessage = { id: ++idRef.current, role: 'user', content: text };
+    setMessages((prev) => [...prev, userMsg]);
     setSending(true);
     try {
-      const userMsg: UiMessage = { id: ++idRef.current, role: 'user', content: text };
       const history: AiMessage[] = [...messages, userMsg]
         .filter((m) => !m.error && m.id !== 0)
         .slice(-20)
         .map(({ role, content }) => ({ role, content }));
-      const r = await aiChat(history);
+      const r = await aiChat(history, conversationId ?? undefined);
+      setConversationId(r.conversationId);
       setMessages((prev) => [...prev, { id: ++idRef.current, role: 'assistant', content: r.reply }]);
+      // 助手要求直接打开病例:自动跳转
+      if (r.openCase) {
+        toast().success(`已为你打开 ${r.openCase.pathologyNo}`);
+        setOpen(false);
+        navigate(`/cases/${r.openCase.caseId}`);
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : '请求失败';
       if (msg.includes('未配置')) setUnavailable(true);
@@ -58,100 +160,178 @@ export default function AiAssistant() {
     }
   };
 
+  const linkHandler = (path: string) => {
+    setOpen(false);
+    navigate(path);
+  };
+
   return (
     <>
       <FloatButton
         icon={<RobotOutlined />}
-        tooltip="AI 小助手"
+        tooltip="AI 操作助手"
         onClick={() => setOpen(true)}
         style={{ insetInlineEnd: 24, insetBlockEnd: 24 }}
       />
       <Drawer
         title={
-          <Space>
-            <RobotOutlined style={{ color: '#1677ff' }} />
-            <span>AI 小助手</span>
-            <Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
-              系统使用咨询
-            </Text>
-          </Space>
+          panel === 'chat' ? (
+            <Space>
+              <RobotOutlined style={{ color: '#1677ff' }} />
+              <span>AI 操作助手</span>
+              <Button size="small" type="text" icon={<HistoryOutlined />} onClick={openHistory}>
+                历史会话
+              </Button>
+              <Button size="small" type="text" icon={<PlusOutlined />} onClick={newConversation}>
+                新会话
+              </Button>
+            </Space>
+          ) : (
+            <Space>
+              <Button size="small" type="text" icon={<LeftOutlined />} onClick={() => setPanel('chat')}>
+                返回
+              </Button>
+              <span>历史会话</span>
+            </Space>
+          )
         }
         placement="right"
-        width={400}
+        width={420}
         open={open}
         onClose={() => setOpen(false)}
         styles={{ body: { padding: 0, display: 'flex', flexDirection: 'column' } }}
         footer={
-          <Space direction="vertical" size={8} style={{ display: 'flex', width: '100%' }}>
-            <Input.TextArea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="输入问题…（Enter 发送，Shift+Enter 换行）"
-              autoSize={{ minRows: 1, maxRows: 4 }}
-              maxLength={2000}
-              onPressEnter={(e) => {
-                if (!e.shiftKey) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-              disabled={sending}
-            />
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <Button
-                size="small"
-                type="text"
-                icon={<ClearOutlined />}
-                disabled={messages.length <= 1}
-                onClick={() => {
-                  setMessages([WELCOME]);
-                  setUnavailable(false);
+          panel === 'chat' ? (
+            <Space direction="vertical" size={8} style={{ display: 'flex', width: '100%' }}>
+              <Input.TextArea
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="输入指令…（Enter 发送，Shift+Enter 换行）"
+                autoSize={{ minRows: 1, maxRows: 4 }}
+                maxLength={2000}
+                onPressEnter={(e) => {
+                  if (!e.shiftKey) {
+                    e.preventDefault();
+                    send();
+                  }
                 }}
-              >
-                清空会话
-              </Button>
-              <Button type="primary" icon={<SendOutlined />} loading={sending} onClick={send}>
-                发送
-              </Button>
-            </div>
-          </Space>
+                disabled={sending}
+              />
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<ClearOutlined />}
+                  disabled={messages.length <= 1}
+                  onClick={newConversation}
+                >
+                  清空会话
+                </Button>
+                <Button type="primary" icon={<SendOutlined />} loading={sending} onClick={send}>
+                  发送
+                </Button>
+              </div>
+            </Space>
+          ) : null
         }
       >
-        {unavailable && (
-          <Alert
-            type="warning"
-            showIcon
-            message="AI 助手未配置"
-            description="管理员尚未配置 API key（server/data/ai-config.json），请联系管理员。"
-            style={{ margin: 12 }}
-          />
-        )}
-        <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {messages.map((m) => (
+        {panel === 'history' ? (
+          loadingHist ? (
+            <div style={{ padding: 40, textAlign: 'center' }}>
+              <Spin />
+            </div>
+          ) : conversations.length === 0 ? (
+            <Empty style={{ marginTop: 60 }} description="暂无历史会话" />
+          ) : (
+            <div style={{ padding: 8 }}>
+              {conversations.map((c) => (
+                <div
+                  key={c.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '10px 10px',
+                    borderRadius: 8,
+                    cursor: 'pointer',
+                    background: c.id === conversationId ? '#e6f4ff' : 'transparent',
+                  }}
+                  onClick={() => openConversation(c.id)}
+                  onMouseEnter={(e) => (e.currentTarget.style.background = '#f5f5f5')}
+                  onMouseLeave={(e) => (e.currentTarget.style.background = c.id === conversationId ? '#e6f4ff' : 'transparent')}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {c.title}
+                    </div>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {c.updated_at} · {c.message_count} 条消息
+                    </Text>
+                  </div>
+                  <Popconfirm title="删除该会话？" okText="删除" okButtonProps={{ danger: true }} cancelText="取消" onConfirm={(e) => { e?.stopPropagation(); removeConversation(c.id); }} onCancel={(e) => e?.stopPropagation()}>
+                    <Button
+                      size="small"
+                      type="text"
+                      danger
+                      icon={<DeleteOutlined />}
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  </Popconfirm>
+                </div>
+              ))}
+            </div>
+          )
+        ) : (
+          <>
+            {unavailable && (
+              <Alert
+                type="warning"
+                showIcon
+                message="AI 助手未配置"
+                description="管理员尚未配置 API key（server/data/ai-config.json），请联系管理员。"
+                style={{ margin: 12 }}
+              />
+            )}
             <div
-              key={m.id}
-              style={{
-                alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
-                maxWidth: '85%',
-                padding: '8px 12px',
-                borderRadius: 10,
-                background: m.role === 'user' ? '#1677ff' : '#f5f5f5',
-                color: m.role === 'user' ? '#fff' : m.error ? '#cf1322' : 'rgba(0,0,0,0.88)',
-                fontSize: 13,
-                lineHeight: 1.7,
-                whiteSpace: 'pre-wrap',
-                wordBreak: 'break-word',
-              }}
+              ref={listRef}
+              style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}
             >
-              {m.content}
+              {messages.map((m) => (
+                <div
+                  key={m.id}
+                  style={{
+                    alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
+                    maxWidth: '85%',
+                    padding: '8px 12px',
+                    borderRadius: 10,
+                    background: m.role === 'user' ? '#1677ff' : '#f5f5f5',
+                    color: m.role === 'user' ? '#fff' : m.error ? '#cf1322' : 'rgba(0,0,0,0.88)',
+                    fontSize: 13,
+                    lineHeight: 1.7,
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {renderContent(m.content, m.role === 'user' ? '#e6f4ff' : '#1677ff', linkHandler)}
+                </div>
+              ))}
+              {sending && (
+                <div
+                  style={{
+                    alignSelf: 'flex-start',
+                    padding: '8px 12px',
+                    borderRadius: 10,
+                    background: '#f5f5f5',
+                    fontSize: 13,
+                    color: '#999',
+                  }}
+                >
+                  正在思考…
+                </div>
+              )}
             </div>
-          ))}
-          {sending && (
-            <div style={{ alignSelf: 'flex-start', padding: '8px 12px', borderRadius: 10, background: '#f5f5f5', fontSize: 13, color: '#999' }}>
-              正在思考…
-            </div>
-          )}
-        </div>
+          </>
+        )}
       </Drawer>
     </>
   );
