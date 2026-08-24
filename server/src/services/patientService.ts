@@ -17,8 +17,9 @@ export function listPatients(keyword: string, page: number, pageSize: number): {
   const cond: string[] = [];
   const params: Record<string, unknown> = {};
   if (keyword) {
+    // 前缀匹配走索引(idx_patients_name/idx_cases_visit_no)
     cond.push('(p.name LIKE @kw OR EXISTS (SELECT 1 FROM cases c WHERE c.patient_id = p.id AND c.visit_no LIKE @kw))');
-    params.kw = `%${keyword}%`;
+    params.kw = `${keyword}%`;
   }
   const where = cond.length ? `WHERE ${cond.join(' AND ')}` : '';
   const total = (
@@ -80,7 +81,7 @@ export function updatePatient(id: number, input: PatientInput): PatientRow {
 
 /** 登记页 AutoComplete：按姓名或住院号/门诊号模糊搜索 */
 export function suggestPatients(keyword: string, limit = 10): PatientRow[] {
-  const kw = `%${keyword}%`;
+  const kw = `${keyword}%`; // 前缀匹配走索引
   return db
     .prepare(
       `SELECT DISTINCT p.id, p.name, p.gender, p.age, p.age_unit

@@ -52,6 +52,8 @@ npm start        # Express 同时提供 API 与静态页面
 
 ## 数据
 
+报告图片采用文件存储（`server/data/uploads/`），数据库仅存相对路径 `/api/uploads/<随机名>`；历史上内嵌 base64 的库启动时自动迁移落盘。看板统计带 60 秒内存缓存；数据库每日自动备份至 `server/data/backup/`（保留 7 份，WAL 模式）。
+
 SQLite 数据库文件位于 `server/data/pathology.db`，首次启动自动建表并写入演示数据（约 25 例，覆盖全部状态与标本类型）。删除该文件后重启即可重置演示数据。
 
 部分演示病例的报告带模拟病理图片（程序生成的 H&E 风格示意图，非真实病理图像，仅供演示），生成脚本：`npx tsx server/scripts/genDemoImages.ts`，对已有库回填：`npx tsx server/scripts/backfillDemoImages.ts`。

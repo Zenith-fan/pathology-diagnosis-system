@@ -5,6 +5,7 @@ import { dataDir } from '../db/paths';
 import { AppError } from '../middleware/error';
 import type { ReqUser } from '../types';
 import { createCase, transitionCase } from './caseService';
+import { toDataUrlForLlm } from '../utils/imageStore';
 
 /** AI 服务配置：server/data/ai-config.json（目录已被 .gitignore，key 不进仓库） */
 interface AiConfig {
@@ -59,7 +60,7 @@ function runPatientSearch(keyword: string): string {
   if (!kw) return JSON.stringify({ found: false, message: '关键词为空' });
   const patients = db
     .prepare('SELECT id, name, gender, age, age_unit FROM patients WHERE name LIKE ? ORDER BY id LIMIT 5')
-    .all(`%${kw}%`) as Array<{ id: number; name: string; gender: string; age: number; age_unit: string }>;
+    .all(`${kw}%`) as Array<{ id: number; name: string; gender: string; age: number; age_unit: string }>;
   if (patients.length === 0) return JSON.stringify({ found: false, message: `未找到姓名含「${kw}」的患者` });
   const list = patients.map((p) => {
     const cases = db
@@ -458,19 +459,20 @@ export async function aiReportDraft(
 ${images?.length ? '- 病理图片已随消息附上：请观察图片并结合上述信息撰写描述；若图片内容与「${field}」性质不符（例如镜下图用于大体描述），以文字信息为主、不要硬套图片内容。\n' : ''}
 要求：符合中文病理报告书写规范；一段式描述，约 80–200 字；只输出描述正文，不要标题、编号或解释；关键信息和图片中没有的具体数值（大小、数量等）不要编造。`;
 
-  const msgs = images?.length
+  const llmImages = (images ?? []).map(toDataUrlForLlm).filter((v): v is string => v != null).slice(0, 3);
+  const msgs = llmImages.length
     ? [
         {
           role: 'user',
           content: [
             { type: 'text', text: prompt },
-            ...images.slice(0, 3).map((url) => ({ type: 'image_url', image_url: { url } })),
+            ...llmImages.map((url) => ({ type: 'image_url', image_url: { url } })),
           ],
         },
       ]
     : [{ role: 'user', content: prompt }];
 
-  return callLlm(msgs, cfg, images?.length ? cfg.visionModel : cfg.model);
+  return callLlm(msgs, cfg, llmImages.length ? cfg.visionModel : cfg.model);
 }
 
 /** AI 辅助诊断：根据已填写的肉眼/镜下所见（及镜下图片）生成病理诊断草稿 + 诊断分类 */
@@ -509,19 +511,20 @@ ${images?.length ? '- 镜下图片已随消息附上，请一并参考。\n' : '
 注：建议随访复查。
 分类：良性`;
 
-  const msgs = images?.length
+  const llmImages = (images ?? []).map(toDataUrlForLlm).filter((v): v is string => v != null).slice(0, 3);
+  const msgs = llmImages.length
     ? [
         {
           role: 'user',
           content: [
             { type: 'text', text: prompt },
-            ...images.slice(0, 3).map((url) => ({ type: 'image_url', image_url: { url } })),
+            ...llmImages.map((url) => ({ type: 'image_url', image_url: { url } })),
           ],
         },
       ]
     : [{ role: 'user', content: prompt }];
 
-  const reply = await callLlm(msgs, cfg, images?.length ? cfg.visionModel : cfg.model);
+  const reply = await callLlm(msgs, cfg, llmImages.length ? cfg.visionModel : cfg.model);
   // 解析并摘除「分类：」行与「注：」行（注 → 备注）
   const m = reply.match(/分类[：:]\s*(恶性|良性|交界性|炎症|其他)/);
   const category = m?.[1] ?? null;

@@ -2,6 +2,7 @@ import { db } from '../db';
 import { findTransition, type Action, type Status, SPECIMEN_TYPES } from '../domain/enums';
 import { AppError } from '../middleware/error';
 import { fmtDateTime } from '../utils/datetime';
+import { normalizeImageList } from '../utils/imageStore';
 import type { CaseEventRow, CaseRow, ReportDetailRow, ReqUser, ReportRow } from '../types';
 
 export interface CaseListRow extends CaseRow {
@@ -39,8 +40,9 @@ export function listCases(f: CaseFilters): { list: CaseListRow[]; total: number 
     params.pathologyNo = `%${f.pathologyNo}%`;
   }
   if (f.patientName) {
+    // 前缀匹配(idx_patients_name 索引可用);数据量大后如需包含匹配再引入 FTS5
     cond.push('p.name LIKE @patientName');
-    params.patientName = `%${f.patientName}%`;
+    params.patientName = `${f.patientName}%`;
   }
   if (f.visitNo) {
     cond.push('c.visit_no LIKE @visitNo');
@@ -255,8 +257,9 @@ function applyReport(caseId: number, input: ReportInput): void {
     input.diagnosis ?? null,
     input.remarks ?? null,
     input.diagnosisCategory ?? null,
-    input.grossImages !== undefined ? JSON.stringify(input.grossImages) : null,
-    input.microImages !== undefined ? JSON.stringify(input.microImages) : null,
+    // dataURL 落盘换路径;已存路径校验保留(库中只存 /api/uploads/<名>)
+    input.grossImages !== undefined ? normalizeImageList(input.grossImages) : null,
+    input.microImages !== undefined ? normalizeImageList(input.microImages) : null,
     caseId,
   );
 }
