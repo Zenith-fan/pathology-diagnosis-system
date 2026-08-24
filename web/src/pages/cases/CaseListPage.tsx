@@ -111,6 +111,24 @@ export default function CaseListPage({ voided = false }: { voided?: boolean }) {
     }
   };
 
+  /** 操作列等宽小按钮(文字长短不一时保持对齐) */
+  const actBtn = (
+    key: string,
+    label: string,
+    opts: { danger?: boolean; confirm?: string; onClick: () => void },
+  ) =>
+    opts.confirm ? (
+      <Popconfirm key={key} title={opts.confirm} onConfirm={opts.onClick}>
+        <Button type="link" size="small" className="act-btn" danger={opts.danger}>
+          {label}
+        </Button>
+      </Popconfirm>
+    ) : (
+      <Button key={key} type="link" size="small" className="act-btn" danger={opts.danger} onClick={opts.onClick}>
+        {label}
+      </Button>
+    );
+
   const rowActions = (row: CaseRow) => {
     if (!user) return null;
     const actions = allowedActions(row.status, user.role);
@@ -118,36 +136,31 @@ export default function CaseListPage({ voided = false }: { voided?: boolean }) {
     const quick = actions.find((a) => a.action === 'sample' || a.action === 'prepare');
     if (quick) {
       nodes.push(
-        <Popconfirm
-          key="quick"
-          title={`确认${ACTION_LABEL[quick.action]}？`}
-          onConfirm={() => doTransition(row, quick.action)}
-        >
-          <Button type="link" size="small" style={{ padding: 0 }}>
-            {ACTION_LABEL[quick.action]}
-          </Button>
-        </Popconfirm>,
+        actBtn('quick', ACTION_LABEL[quick.action], {
+          confirm: `确认${ACTION_LABEL[quick.action]}？`,
+          onClick: () => doTransition(row, quick.action),
+        }),
       );
     }
     if (row.status === '待初诊' || row.status === '待审核') {
       nodes.push(
-        <Button key="handle" type="link" size="small" style={{ padding: 0 }} onClick={() => navigate(`/cases/${row.id}`)}>
-          {row.status === '待初诊' ? '去初诊' : '去审核'}
-        </Button>,
+        actBtn('handle', row.status === '待初诊' ? '去初诊' : '去审核', {
+          onClick: () => navigate(`/cases/${row.id}`),
+        }),
       );
     }
     if (row.status === '已签发') {
-      nodes.push(
-        <Button key="print" type="link" size="small" style={{ padding: 0 }} onClick={() => navigate(`/print/${row.id}`)}>
-          打印
-        </Button>,
-      );
+      nodes.push(actBtn('print', '打印', { onClick: () => navigate(`/print/${row.id}`) }));
     }
     if (actions.some((a) => a.action === 'void')) {
       nodes.push(
-        <Button key="void" type="link" size="small" danger style={{ padding: 0 }} onClick={() => { setVoidTarget(row); setVoidRemark(''); }}>
-          作废
-        </Button>,
+        actBtn('void', '作废', {
+          danger: true,
+          onClick: () => {
+            setVoidTarget(row);
+            setVoidRemark('');
+          },
+        }),
       );
     }
     return nodes;
@@ -187,11 +200,13 @@ export default function CaseListPage({ voided = false }: { voided?: boolean }) {
     { title: '登记时间', dataIndex: 'received_at', width: 145 },
     {
       title: '操作',
-      width: 170,
+      width: 200,
       fixed: 'right' as const,
       render: (_, row) => (
-        <Space size={8}>
-          <Link to={`/cases/${row.id}`}>详情</Link>
+        <Space size={8} wrap={false}>
+          <Button type="link" size="small" className="act-btn" onClick={() => navigate(`/cases/${row.id}`)}>
+            详情
+          </Button>
           {rowActions(row)}
         </Space>
       ),
@@ -235,9 +250,13 @@ export default function CaseListPage({ voided = false }: { voided?: boolean }) {
     { title: '作废时间', dataIndex: 'voided_at', width: 145 },
     {
       title: '操作',
-      width: 60,
+      width: 90,
       fixed: 'right' as const,
-      render: (_, row) => <Link to={`/cases/${row.id}`}>详情</Link>,
+      render: (_, row) => (
+        <Button type="link" size="small" className="act-btn" onClick={() => navigate(`/cases/${row.id}`)}>
+          详情
+        </Button>
+      ),
     },
   ];
 
