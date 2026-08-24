@@ -246,7 +246,7 @@ export default function CaseDetailPage() {
           ) : null
         }
       >
-        <ReportForm value={formValue} onChange={setFormValue} readOnly={!editable} />
+        <ReportForm value={formValue} onChange={setFormValue} readOnly={!editable} caseId={c.id} />
         <div style={{ marginTop: 12, borderTop: '1px solid #f0f0f0', paddingTop: 12 }}>
           {actionButtons.length > 0 ? (
             <Space wrap>{actionButtons}</Space>

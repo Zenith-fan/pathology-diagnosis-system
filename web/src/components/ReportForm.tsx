@@ -1,10 +1,11 @@
-import { Form, Image, Input, Select, Space, Typography, Upload } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
-import { useRef } from 'react';
+import { Button, Checkbox, Form, Image, Input, Modal, Select, Space, Typography, Upload } from 'antd';
+import { DeleteOutlined, EyeOutlined, PlusOutlined, RobotOutlined } from '@ant-design/icons';
+import { useRef, useState } from 'react';
 import DiagnosisCategoryTag from './DiagnosisCategoryTag';
 import { toast } from './MessageBridge';
 import { DIAGNOSIS_CATEGORIES } from '../constants';
 import { compressImage } from '../utils/image';
+import { aiReportDraft } from '../api/ai';
 
 const { Text } = Typography;
 
@@ -33,6 +34,9 @@ function ReportImageList({
   // 批量上传时 beforeUpload 闭包里的 value 是旧值，用 ref 同步最新列表避免丢图
   const latest = useRef(value);
   latest.current = value;
+  // 编辑态点击 Upload 预览眼睛时的大图预览（antd 需显式接 onPreview）
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewSrc, setPreviewSrc] = useState('');
 
   if (readOnly) {
     if (value.length === 0) return null;
@@ -47,7 +51,9 @@ function ReportImageList({
     );
   }
   return (
-    <Upload
+    <>
+      <Upload
+      className="report-image-upload"
       listType="picture-card"
       accept="image/*"
       multiple
@@ -75,6 +81,32 @@ function ReportImageList({
         return false; // 阻止自动上传，仅本地处理
       }}
       onRemove={(file) => onChange(value.filter((_, i) => String(i) !== file.uid))}
+      itemRender={(_originNode, file) => (
+        <div className="report-image-thumb">
+          <img src={file.url} alt={file.name} />
+          <span
+            className="thumb-btn thumb-preview"
+            title="预览大图"
+            onClick={(e) => {
+              e.stopPropagation();
+              setPreviewSrc(file.url ?? '');
+              setPreviewOpen(true);
+            }}
+          >
+            <EyeOutlined />
+          </span>
+          <span
+            className="thumb-btn thumb-remove"
+            title="删除这张图"
+            onClick={(e) => {
+              e.stopPropagation();
+              onChange(value.filter((_, i) => String(i) !== file.uid));
+            }}
+          >
+            <DeleteOutlined />
+          </span>
+        </div>
+      )}
     >
       {value.length < MAX_IMAGES && (
         <div>
@@ -83,20 +115,92 @@ function ReportImageList({
         </div>
       )}
     </Upload>
+    {/* 隐藏大图预览容器：由 Upload 的 onPreview 触发 */}
+    <Image
+      wrapperStyle={{ display: 'none' }}
+      src={previewSrc}
+      preview={{
+        visible: previewOpen,
+        onVisibleChange: (v) => setPreviewOpen(v),
+      }}
+    />
+    </>
   );
 }
 
-/** 详情页报告编辑区：受控组件，readOnly 态全部禁用 */
+/** 详情页报告编辑区：受控组件，readOnly 态全部禁用；caseId 供 AI 草稿生成取病例信息 */
 export default function ReportForm({
   value,
   onChange,
   readOnly,
+  caseId,
 }: {
   value: ReportFormValue;
   onChange: (v: ReportFormValue) => void;
   readOnly: boolean;
+  caseId: number;
 }) {
   const set = (patch: Partial<ReportFormValue>) => onChange({ ...value, ...patch });
+
+  /* ---------- AI 辅助草稿 ---------- */
+  const [draftState, setDraftState] = useState<{
+    section: 'gross' | 'micro';
+    keywords: string;
+    draft: string;
+    useImages: boolean;
+  } | null>(null);
+  const [drafting, setDrafting] = useState(false);
+
+  const sectionImages = (section: 'gross' | 'micro'): string[] =>
+    section === 'gross' ? value.grossImages : value.microImages;
+
+  const generateDraft = async () => {
+    if (!draftState) return;
+    if (!draftState.keywords.trim()) {
+      toast().warning('请先填写关键信息');
+      return;
+    }
+    setDrafting(true);
+    try {
+      const imgs = draftState.useImages ? sectionImages(draftState.section).slice(0, 3) : undefined;
+      const r = await aiReportDraft(caseId, draftState.section, draftState.keywords.trim(), imgs);
+      setDraftState((s) => (s ? { ...s, draft: r.draft } : s));
+    } catch {
+      // 错误提示已由 api/client 统一处理
+    } finally {
+      setDrafting(false);
+    }
+  };
+
+  const applyDraft = () => {
+    if (!draftState || !draftState.draft.trim()) return;
+    const key = draftState.section === 'gross' ? 'grossDescription' : 'microscopicDescription';
+    const doFill = () => {
+      set({ [key]: draftState.draft } as Partial<ReportFormValue>);
+      setDraftState(null);
+    };
+    if (value[key].trim()) {
+      Modal.confirm({
+        title: '当前字段已有内容',
+        content: '确认用 AI 草稿覆盖原有内容吗？',
+        okText: '覆盖',
+        cancelText: '取消',
+        onOk: doFill,
+      });
+    } else {
+      doFill();
+    }
+  };
+
+  const aiLink = (section: 'gross' | 'micro') =>
+    !readOnly && (
+      <a
+        style={{ fontSize: 12, fontWeight: 400 }}
+        onClick={() => setDraftState({ section, keywords: '', draft: '', useImages: sectionImages(section).length > 0 })}
+      >
+        <RobotOutlined /> AI 辅助
+      </a>
+    );
 
   const imageArea = (images: string[], key: 'grossImages' | 'microImages') =>
     (images.length > 0 || !readOnly) && (
@@ -113,7 +217,11 @@ export default function ReportForm({
   return (
     <Form layout="vertical" component="div">
       <Form.Item
-        label="肉眼所见"
+        label={
+          <Space size={10}>
+            肉眼所见 {aiLink('gross')}
+          </Space>
+        }
         style={{ marginBottom: 0 }}
         required={!readOnly}
       >
@@ -126,7 +234,14 @@ export default function ReportForm({
         />
       </Form.Item>
       {imageArea(value.grossImages, 'grossImages')}
-      <Form.Item label="镜下所见" style={{ marginBottom: 0 }}>
+      <Form.Item
+        label={
+          <Space size={10}>
+            镜下所见 {aiLink('micro')}
+          </Space>
+        }
+        style={{ marginBottom: 0 }}
+      >
         <Input.TextArea
           value={value.microscopicDescription}
           onChange={(e) => set({ microscopicDescription: e.target.value })}
@@ -170,6 +285,64 @@ export default function ReportForm({
           />
         </Form.Item>
       </Space>
+
+      <Modal
+        title={
+          <Space>
+            <RobotOutlined style={{ color: '#1677ff' }} />
+            AI 辅助 · {draftState?.section === 'gross' ? '肉眼所见' : '镜下所见'}
+          </Space>
+        }
+        open={!!draftState}
+        onCancel={() => setDraftState(null)}
+        width={560}
+        footer={[
+          <Button key="cancel" onClick={() => setDraftState(null)}>
+            取消
+          </Button>,
+          <Button key="gen" icon={<RobotOutlined />} loading={drafting} onClick={generateDraft}>
+            生成草稿
+          </Button>,
+          <Button key="apply" type="primary" disabled={!draftState?.draft.trim()} onClick={applyDraft}>
+            填入
+          </Button>,
+        ]}
+      >
+        <div style={{ marginBottom: 6, fontSize: 12, color: '#888' }}>
+          用一两句话描述观察要点（AI 会结合病例的标本类型/取材部位/临床诊断生成描述，可编辑后再填入）：
+        </div>
+        <Input
+          value={draftState?.keywords ?? ''}
+          onChange={(e) => setDraftState((s) => (s ? { ...s, keywords: e.target.value } : s))}
+          maxLength={200}
+          showCount
+          placeholder={
+            draftState?.section === 'gross'
+              ? '如：组织3块，最大者2cm×1.5cm，切面灰白质韧，边界尚清'
+              : '如：异型细胞呈巢团状浸润性生长，核分裂象易见，间质纤维增生'
+          }
+        />
+        {draftState && sectionImages(draftState.section).length > 0 && (
+          <div style={{ marginTop: 8 }}>
+            <Checkbox
+              checked={draftState.useImages}
+              onChange={(e) => setDraftState((s) => (s ? { ...s, useImages: e.target.checked } : s))}
+            >
+              参考已上传的图片（{sectionImages(draftState.section).length} 张，将使用视觉模型识别图片内容）
+            </Checkbox>
+          </div>
+        )}
+        {draftState?.draft && (
+          <>
+            <div style={{ margin: '12px 0 6px', fontSize: 12, color: '#888' }}>草稿（可修改）：</div>
+            <Input.TextArea
+              value={draftState.draft}
+              onChange={(e) => setDraftState((s) => (s ? { ...s, draft: e.target.value } : s))}
+              autoSize={{ minRows: 4, maxRows: 10 }}
+            />
+          </>
+        )}
+      </Modal>
     </Form>
   );
 }

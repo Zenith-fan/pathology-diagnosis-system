@@ -114,6 +114,30 @@ export const changePasswordSchema = z.object({
   newPassword: z.string().min(6, '新密码至少 6 位').max(64),
 });
 
+/** AI 小助手 */
+export const aiChatSchema = z.object({
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant']),
+        content: z.string().min(1).max(4000),
+      }),
+    )
+    .min(1)
+    .max(40),
+});
+
+export const aiReportDraftSchema = z.object({
+  caseId: z.coerce.number().int().positive(),
+  section: z.enum(['gross', 'micro']),
+  keywords: z.string().trim().min(1, '请填写关键信息').max(200),
+  /** 可选：随报告图片一起生成描述（视觉模型），最多 3 张 */
+  images: z
+    .array(z.string().regex(/^data:image\/(png|jpe?g|gif|webp);base64,/, '图片格式不正确').max(700_000))
+    .max(3)
+    .optional(),
+});
+
 export const deleteMeSchema = z.object({
   password: z.string().min(1, '请填写当前密码'),
 });

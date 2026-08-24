@@ -30,3 +30,48 @@ body {
   margin-bottom: 8px;
   margin-right: 8px;
 }
+
+/* 报告图片缩略图(自定义 itemRender):预览/删除分居两角、常显 */
+.report-image-thumb {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.report-image-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.report-image-thumb .thumb-btn {
+  position: absolute;
+  bottom: 6px;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s, background 0.2s;
+}
+.report-image-thumb:hover .thumb-btn {
+  opacity: 1;
+}
+.report-image-thumb .thumb-btn:hover {
+  background: rgba(0, 0, 0, 0.75);
+}
+.report-image-thumb .thumb-preview {
+  left: 6px;
+}
+.report-image-thumb .thumb-remove {
+  right: 6px;
+  color: #ffccc7;
+}
+

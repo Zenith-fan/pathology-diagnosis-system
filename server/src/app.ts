@@ -12,6 +12,7 @@ import usersRoutes from './routes/users';
 import patientsRoutes from './routes/patients';
 import casesRoutes from './routes/cases';
 import statsRoutes from './routes/stats';
+import aiRoutes from './routes/ai';
 
 initDb();
 
@@ -26,6 +27,7 @@ app.use('/api/users', usersRoutes);
 app.use('/api/patients', patientsRoutes);
 app.use('/api/cases', casesRoutes);
 app.use('/api/stats', statsRoutes);
+app.use('/api/ai', aiRoutes);
 app.use('/api', apiNotFound);
 
 // 生产模式：托管前端构建产物，单端口交付（Express 5 通配符语法）

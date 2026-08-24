@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../stores/auth';
 import { MessageBridge } from '../components/MessageBridge';
+import AiAssistant from '../components/AiAssistant';
 import { ROLE_COLOR } from '../constants';
 
 const { Header, Sider, Content } = Layout;
@@ -42,6 +43,7 @@ export default function AppLayout() {
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <MessageBridge />
+      <AiAssistant />
       <Sider theme="dark" collapsed={collapsed} width={180}>
         <div
           style={{
