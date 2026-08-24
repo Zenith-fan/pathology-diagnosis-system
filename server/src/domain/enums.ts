@@ -10,8 +10,8 @@ export type DiagnosisCategory = (typeof DIAGNOSIS_CATEGORIES)[number];
 export const ROLES = ['技师', '初检医师', '审核医师', '管理员'] as const;
 export type Role = (typeof ROLES)[number];
 
-/** 可自助注册的角色（全部角色，含管理员） */
-export const SELF_REGISTER_ROLES = ['技师', '初检医师', '审核医师', '管理员'] as const;
+/** 可自助注册的角色（管理员不可自助注册，由系统预置或现有管理员创建） */
+export const SELF_REGISTER_ROLES = ['技师', '初检医师', '审核医师'] as const;
 
 export const ACTIONS = ['sample', 'prepare', 'submit-diagnosis', 'approve', 'reject', 'void'] as const;
 export type Action = (typeof ACTIONS)[number];

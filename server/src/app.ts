@@ -17,7 +17,20 @@ import aiRoutes from './routes/ai';
 initDb();
 
 const app = express();
-app.use(cors());
+// CORS 白名单:默认仅允许本机开发来源;生产环境通过 CORS_ORIGINS 环境变量配置域名白名单(逗号分隔)
+const corsOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173,http://127.0.0.1:5173')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+app.use(
+  cors({
+    origin(origin, callback) {
+      // 非浏览器请求(无 Origin,如 curl/同端口页面)放行
+      if (!origin || corsOrigins.includes(origin)) callback(null, true);
+      else callback(null, false); // 不在白名单:不回 CORS 头,浏览器拦截
+    },
+  }),
+);
 app.use(express.json({ limit: '8mb' })); // 报告图片以 dataURL 提交，两栏最多 12 张压缩图
 
 app.use('/api', authGuard);
