@@ -26,6 +26,18 @@ body {
   margin: 0;
 }
 
+/* 列表操作按钮:等宽居中,操作列整齐对齐(!important 压过 antd v5 注入样式) */
+.dense-table .act-btn {
+  min-width: 56px !important;
+  padding-inline: 4px !important;
+  text-align: center;
+}
+
+/* 表格标题(表头)居中 */
+.ant-table-thead > tr > th {
+  text-align: center !important;
+}
+
 .filter-bar .ant-form-item {
   margin-bottom: 8px;
   margin-right: 8px;

@@ -39,7 +39,15 @@ export default function PrintPage() {
       <div>
         <div className="print-toolbar no-print">
           <Space>
-            <Button icon={<ArrowLeftOutlined />} onClick={() => id && navigate(`/cases/${id}`)}>
+            <Button
+              icon={<ArrowLeftOutlined />}
+              onClick={() => {
+                // 按来路返回:从列表/详情/AI 助手进来就回哪里;直接打开(无历史)则去病例详情
+                const idx = (window.history.state as { idx?: number } | null)?.idx;
+                if (typeof idx === 'number' && idx > 0) navigate(-1);
+                else if (id) navigate(`/cases/${id}`);
+              }}
+            >
               返回
             </Button>
             <Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>
