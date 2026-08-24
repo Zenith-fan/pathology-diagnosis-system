@@ -1,5 +1,5 @@
 import { Alert, Button, Drawer, Empty, FloatButton, Input, Popconfirm, Space, Spin, Typography } from 'antd';
-import { ClearOutlined, DeleteOutlined, HistoryOutlined, LeftOutlined, PlusOutlined, RobotOutlined, SendOutlined } from '@ant-design/icons';
+import { AudioOutlined, ClearOutlined, DeleteOutlined, HistoryOutlined, LeftOutlined, PlusOutlined, RobotOutlined, SendOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -14,6 +14,27 @@ import {
 import { toast } from './MessageBridge';
 
 const { Text } = Typography;
+
+/* ---------- 浏览器语音识别(Chrome/Edge 的 Web Speech API,仅本地识别控制) ---------- */
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+function createRecognition(): SpeechRecognitionLike | null {
+  const w = window as unknown as {
+    SpeechRecognition?: new () => SpeechRecognitionLike;
+    webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+  };
+  const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+  return Ctor ? new Ctor() : null;
+}
 
 interface UiMessage extends AiMessage {
   id: number;
@@ -68,8 +89,69 @@ export default function AiAssistant() {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  const [listening, setListening] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const idRef = useRef(0);
+  const recogRef = useRef<SpeechRecognitionLike | null>(null);
+  const baseTextRef = useRef(''); // 开始录音时的输入框原文,语音内容追加在其后
+
+  const stopListening = useCallback(() => {
+    recogRef.current?.stop();
+    setListening(false);
+  }, []);
+
+  // 抽屉关闭时停止录音
+  useEffect(() => {
+    if (!open && listening) stopListening();
+  }, [open, listening, stopListening]);
+  // 组件卸载时停止
+  useEffect(() => () => stopListening(), [stopListening]);
+
+  const toggleListening = () => {
+    if (listening) {
+      stopListening();
+      return;
+    }
+    const recog = createRecognition();
+    if (!recog) {
+      toast().warning('当前浏览器不支持语音输入，请使用 Chrome 或 Edge');
+      return;
+    }
+    baseTextRef.current = input;
+    recog.lang = 'zh-CN';
+    recog.continuous = true;
+    recog.interimResults = true;
+    recog.onresult = (e) => {
+      let finalText = '';
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        const t = r[0]?.transcript ?? '';
+        if (r.isFinal) finalText += t;
+        else interim += t;
+      }
+      const next = (baseTextRef.current + finalText + interim).slice(0, 2000);
+      setInput(next);
+      if (finalText) baseTextRef.current = (baseTextRef.current + finalText).slice(0, 2000);
+    };
+    recog.onend = () => setListening(false);
+    recog.onerror = (e) => {
+      setListening(false);
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        toast().error('麦克风权限被拒绝，请在浏览器地址栏允许麦克风后重试');
+      } else if (e.error !== 'aborted' && e.error !== 'no-speech') {
+        toast().error(`语音识别出错：${e.error ?? '未知'}`);
+      }
+    };
+    recogRef.current = recog;
+    try {
+      recog.start();
+      setListening(true);
+    } catch {
+      setListening(false);
+      toast().error('无法启动语音识别，请重试');
+    }
+  };
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
@@ -206,7 +288,11 @@ export default function AiAssistant() {
               <Input.TextArea
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="输入指令…（Enter 发送，Shift+Enter 换行）"
+                placeholder={
+                  listening
+                    ? '🎤 正在聆听…（再点麦克风结束，内容可修改后发送）'
+                    : '输入指令…（Enter 发送，Shift+Enter 换行，可点麦克风语音输入）'
+                }
                 autoSize={{ minRows: 1, maxRows: 4 }}
                 maxLength={2000}
                 onPressEnter={(e) => {
@@ -217,7 +303,7 @@ export default function AiAssistant() {
                 }}
                 disabled={sending}
               />
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <Button
                   size="small"
                   type="text"
@@ -227,9 +313,19 @@ export default function AiAssistant() {
                 >
                   清空会话
                 </Button>
-                <Button type="primary" icon={<SendOutlined />} loading={sending} onClick={send}>
-                  发送
-                </Button>
+                <Space>
+                  <Button
+                    shape="circle"
+                    type={listening ? 'primary' : 'default'}
+                    danger={listening}
+                    icon={<AudioOutlined />}
+                    onClick={toggleListening}
+                    title={listening ? '停止录音' : '语音输入(Chrome/Edge)'}
+                  />
+                  <Button type="primary" icon={<SendOutlined />} loading={sending} onClick={send}>
+                    发送
+                  </Button>
+                </Space>
               </div>
             </Space>
           ) : null
