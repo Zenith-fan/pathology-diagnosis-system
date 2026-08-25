@@ -95,7 +95,7 @@ export default function StatsPage() {
   }, [data, year, currentYear]);
 
   /* ---- 图 2/4：状态分布、标本类型分布（单色水平条形） ---- */
-  const hBarOption = (rows: NameValue[], order: string[], colorBy?: (name: string) => string): EChartsCoreOption | null => {
+  const hBarOption = (rows: NameValue[], order: readonly string[], colorBy?: (name: string) => string): EChartsCoreOption | null => {
     if (!rows) return null;
     const dataRows = order.map((name) => rows.find((r) => r.name === name) ?? { name, value: 0 });
     return {

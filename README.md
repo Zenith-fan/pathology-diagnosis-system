@@ -16,6 +16,16 @@ npm run dev      # 同时启动后端(3001)与前端开发服务器(5173)
 
 浏览器访问 http://localhost:5173
 
+## 配置与环境变量
+
+服务端配置集中在 `server/src/config.ts`（zod 校验），可通过 `server/.env` 覆盖（模板见 `server/.env.example`）：端口 `PORT`、数据目录 `DATA_DIR`、token 有效期 `TOKEN_TTL_DAYS`、CORS 白名单 `CORS_ORIGINS`、日志级别 `LOG_LEVEL`。
+
+## 测试
+
+```bash
+npm --prefix server test    # vitest:状态机不变量 + 流转/权限核心逻辑(独立临时库)
+```
+
 ## 生产模式（单端口 3001）
 
 ```bash

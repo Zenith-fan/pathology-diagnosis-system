@@ -2,8 +2,9 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dataDir, ensureDataDir } from '../db/paths';
+import { config } from '../config';
 
-const TTL_MS = 7 * 24 * 3600 * 1000; // 7 天
+const TTL_MS = config.tokenTtlDays * 24 * 3600 * 1000;
 
 // secret 持久化在 data 目录，服务重启后已发 token 仍然有效
 let cachedSecret: Buffer | null = null;
