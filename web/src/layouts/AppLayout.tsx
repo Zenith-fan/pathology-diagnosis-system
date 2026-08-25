@@ -109,6 +109,7 @@ export default function AppLayout() {
                           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                             {m.content.slice(0, 40)}…
                           </Typography.Text>
+                          <div style={{ fontSize: 11, color: '#999', marginTop: 2 }}>{m.created_at}</div>
                         </div>
                       ),
                     })),

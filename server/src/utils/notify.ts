@@ -18,6 +18,8 @@ export function notifyStatusChange(caseId: number, pathologyNo: string, status: 
     'INSERT INTO messages (user_id, title, content, case_id, is_read, created_at) VALUES (?, ?, ?, ?, 0, ?)',
   );
   const now = fmtDateTime();
+  // 同病例旧未读通知被新状态取代,自动置为已读(下拉里只保留每个病例的最新状态,避免点开看到过期状态)
+  db.prepare('UPDATE messages SET is_read = 1 WHERE case_id = ? AND is_read = 0').run(caseId);
   for (const u of users) {
     insert.run(
       u.id,
