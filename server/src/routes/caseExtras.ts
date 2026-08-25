@@ -15,6 +15,24 @@ function mustCase(id: number): void {
   if (!db.prepare('SELECT id FROM cases WHERE id = ?').get(id)) throw new AppError(404, '病例不存在');
 }
 
+/**
+ * 写操作守卫:角色白名单 + 病例状态校验。
+ * 标本/蜡块/切片 → 技师、管理员;免疫组化 → 初检医师、管理员;
+ * 已签发/已作废后实物与结果信息均锁定(医疗记录不可篡改)。
+ */
+function guardWrite(req: { user?: { role: string } }, id: number, allowed: string[], what: string): void {
+  const role = req.user?.role ?? '';
+  if (!allowed.includes(role)) throw new AppError(403, `${what}仅 ${allowed.join('/')} 可操作`);
+  const row = db.prepare('SELECT status FROM cases WHERE id = ?').get(id) as { status: string } | undefined;
+  if (!row) throw new AppError(404, '病例不存在');
+  if (row.status === '已签发' || row.status === '已作废') {
+    throw new AppError(409, `病例已${row.status},${what}不可修改`);
+  }
+}
+
+const SPECIMEN_ROLES = ['技师', '管理员'];
+const IHC_ROLES = ['初检医师', '管理员'];
+
 const router = Router();
 
 /* ---------------- 标本(取材号/蜡块号/切片号) ---------------- */
@@ -36,7 +54,7 @@ const specimenSchema = z.object({
 
 router.post('/:id/specimens', (req, res) => {
   const id = z.coerce.number().int().positive().parse(req.params.id);
-  mustCase(id);
+  guardWrite(req, id, SPECIMEN_ROLES, '标本信息');
   const body = specimenSchema.parse(req.body);
   const info = db
     .prepare('INSERT INTO specimens (case_id, specimen_no, block_no, slide_no, site, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -47,7 +65,7 @@ router.post('/:id/specimens', (req, res) => {
 router.put('/:id/specimens/:sid', (req, res) => {
   const id = z.coerce.number().int().positive().parse(req.params.id);
   const sid = z.coerce.number().int().positive().parse(req.params.sid);
-  mustCase(id);
+  guardWrite(req, id, SPECIMEN_ROLES, '标本信息');
   const body = specimenSchema.parse(req.body);
   db.prepare('UPDATE specimens SET specimen_no = ?, block_no = ?, slide_no = ?, site = ?, note = ? WHERE id = ? AND case_id = ?').run(
     body.specimen_no, body.block_no, body.slide_no, body.site, body.note, sid, id,
@@ -58,6 +76,7 @@ router.put('/:id/specimens/:sid', (req, res) => {
 router.delete('/:id/specimens/:sid', (req, res) => {
   const id = z.coerce.number().int().positive().parse(req.params.id);
   const sid = z.coerce.number().int().positive().parse(req.params.sid);
+  guardWrite(req, id, SPECIMEN_ROLES, '标本信息');
   db.prepare('DELETE FROM specimens WHERE id = ? AND case_id = ?').run(sid, id);
   res.json({ message: '已删除' });
 });
@@ -80,7 +99,7 @@ const ihcSchema = z.object({
 
 router.post('/:id/ihc', (req, res) => {
   const id = z.coerce.number().int().positive().parse(req.params.id);
-  mustCase(id);
+  guardWrite(req, id, IHC_ROLES, '免疫组化结果');
   const body = ihcSchema.parse(req.body);
   const info = db
     .prepare('INSERT INTO ihc_results (case_id, antibody, positive_rate, intensity, location, created_at) VALUES (?, ?, ?, ?, ?, ?)')
@@ -91,7 +110,7 @@ router.post('/:id/ihc', (req, res) => {
 router.put('/:id/ihc/:iid', (req, res) => {
   const id = z.coerce.number().int().positive().parse(req.params.id);
   const iid = z.coerce.number().int().positive().parse(req.params.iid);
-  mustCase(id);
+  guardWrite(req, id, IHC_ROLES, '免疫组化结果');
   const body = ihcSchema.parse(req.body);
   db.prepare('UPDATE ihc_results SET antibody = ?, positive_rate = ?, intensity = ?, location = ? WHERE id = ? AND case_id = ?').run(
     body.antibody, body.positive_rate, body.intensity, body.location, iid, id,
@@ -102,6 +121,7 @@ router.put('/:id/ihc/:iid', (req, res) => {
 router.delete('/:id/ihc/:iid', (req, res) => {
   const id = z.coerce.number().int().positive().parse(req.params.id);
   const iid = z.coerce.number().int().positive().parse(req.params.iid);
+  guardWrite(req, id, IHC_ROLES, '免疫组化结果');
   db.prepare('DELETE FROM ihc_results WHERE id = ? AND case_id = ?').run(iid, id);
   res.json({ message: '已删除' });
 });

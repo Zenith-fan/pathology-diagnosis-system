@@ -14,7 +14,7 @@ function getSecret(): Buffer {
   ensureDataDir();
   const file = path.join(dataDir, 'secret.key');
   if (fs.existsSync(file)) {
-    cachedSecret = Buffer.from(fs.readFileSync(file, 'utf8').trim(), 'hex');
+    cachedSecret = Buffer.from(fs.readFileSync(file, 'utf-8').trim(), 'hex');
   } else {
     const hex = randomBytes(32).toString('hex');
     fs.writeFileSync(file, hex);
@@ -23,24 +23,32 @@ function getSecret(): Buffer {
   return cachedSecret;
 }
 
-/** token 形如 `userId.exp.hmac(userId.exp)`，无第三方依赖 */
-export function signToken(userId: number): string {
-  const payload = `${userId}.${Date.now() + TTL_MS}`;
+/**
+ * token 形如 `userId.exp.ver.hmac(userId.exp.ver)`,携带用户级 token_version:
+ * 改密/注销时递增版本,旧 token 全部即时失效(主动吊销)。
+ */
+export function signToken(userId: number, tokenVersion = 0): string {
+  const payload = `${userId}.${Date.now() + TTL_MS}.${tokenVersion}`;
   const mac = createHmac('sha256', getSecret()).update(payload).digest('hex');
   return `${payload}.${mac}`;
 }
 
-/** 校验通过返回 userId，否则返回 null */
-export function verifyToken(token: string): number | null {
+export interface TokenPayload {
+  userId: number;
+  tokenVersion: number;
+}
+
+/** 校验通过返回 {userId, tokenVersion},否则返回 null */
+export function verifyToken(token: string): TokenPayload | null {
   const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  const [uid, exp, mac] = parts;
-  if (!/^\d+$/.test(uid) || !/^\d+$/.test(exp)) return null;
-  const payload = `${uid}.${exp}`;
+  if (parts.length !== 4) return null;
+  const [uid, exp, ver, mac] = parts;
+  if (!/^\d+$/.test(uid) || !/^\d+$/.test(exp) || !/^\d+$/.test(ver)) return null;
+  const payload = `${uid}.${exp}.${ver}`;
   const expect = createHmac('sha256', getSecret()).update(payload).digest('hex');
   if (mac.length !== expect.length) return null;
   if (!timingSafeEqual(Buffer.from(mac), Buffer.from(expect))) return null;
   if (Number(exp) < Date.now()) return null;
   const userId = Number(uid);
-  return Number.isInteger(userId) ? userId : null;
+  return Number.isInteger(userId) ? { userId, tokenVersion: Number(ver) } : null;
 }

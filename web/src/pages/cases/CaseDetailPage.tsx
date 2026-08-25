@@ -135,7 +135,7 @@ export default function CaseDetailPage() {
   const actionButtons: React.ReactNode[] = [];
   if (editable) {
     actionButtons.push(
-      <Button key="draft" onClick={handleSaveDraft} loading={acting}>
+      <Button key="draft" className="act-btn-lg" onClick={handleSaveDraft} loading={acting}>
         保存草稿
       </Button>,
     );
@@ -144,7 +144,7 @@ export default function CaseDetailPage() {
   if (sampleAction) {
     actionButtons.push(
       <Popconfirm key="sample" title="确认完成取材？" onConfirm={() => doAction('sample')}>
-        <Button type="primary" loading={acting}>
+        <Button type="primary" className="act-btn-lg" loading={acting}>
           {ACTION_LABEL.sample}
         </Button>
       </Popconfirm>,
@@ -154,7 +154,7 @@ export default function CaseDetailPage() {
   if (prepareAction) {
     actionButtons.push(
       <Popconfirm key="prepare" title="确认完成制片？" onConfirm={() => doAction('prepare')}>
-        <Button type="primary" loading={acting}>
+        <Button type="primary" className="act-btn-lg" loading={acting}>
           {ACTION_LABEL.prepare}
         </Button>
       </Popconfirm>,
@@ -163,15 +163,7 @@ export default function CaseDetailPage() {
   const submitAction = actions.find((a) => a.action === 'submit-diagnosis');
   if (submitAction) {
     actionButtons.push(
-      <Checkbox
-        key="verify"
-        checked={diagVerified}
-        onChange={(e) => setDiagVerified(e.target.checked)}
-        style={{ fontWeight: diagVerified ? 400 : 600 }}
-      >
-        我已核实诊断内容{aiDiagText != null ? '(含 AI 生成部分)' : ''}
-      </Checkbox>,
-      <Button key="submit" type="primary" loading={acting} onClick={handleSubmitDiagnosis}>
+      <Button key="submit" type="primary" loading={acting} onClick={handleSubmitDiagnosis} className="act-btn-lg">
         {ACTION_LABEL['submit-diagnosis']}
       </Button>,
     );
@@ -180,7 +172,7 @@ export default function CaseDetailPage() {
   if (approveAction) {
     actionButtons.push(
       <Popconfirm key="approve" title="确认审核签发？签发后报告即可打印。" onConfirm={() => doAction('approve', {}, true)}>
-        <Button type="primary" loading={acting}>
+        <Button type="primary" className="act-btn-lg" loading={acting}>
           {ACTION_LABEL.approve}
         </Button>
       </Popconfirm>,
@@ -189,7 +181,7 @@ export default function CaseDetailPage() {
   const rejectAction = actions.find((a) => a.action === 'reject');
   if (rejectAction) {
     actionButtons.push(
-      <Button key="reject" danger loading={acting} onClick={() => { setRemarkModal({ action: 'reject', title: '退回初检' }); setRemark(''); }}>
+      <Button key="reject" danger className="act-btn-lg" loading={acting} onClick={() => { setRemarkModal({ action: 'reject', title: '退回初检' }); setRemark(''); }}>
         {ACTION_LABEL.reject}
       </Button>,
     );
@@ -197,14 +189,14 @@ export default function CaseDetailPage() {
   const voidAction = actions.find((a) => a.action === 'void');
   if (voidAction) {
     actionButtons.push(
-      <Button key="void" danger loading={acting} onClick={() => { setRemarkModal({ action: 'void', title: '作废' }); setRemark(''); }}>
+      <Button key="void" danger className="act-btn-lg" loading={acting} onClick={() => { setRemarkModal({ action: 'void', title: '作废' }); setRemark(''); }}>
         {ACTION_LABEL.void}
       </Button>,
     );
   }
   if (c.status === '已签发') {
     actionButtons.push(
-      <Button key="print" type="primary" icon={<PrinterOutlined />} onClick={() => navigate(`/print/${c.id}`)}>
+      <Button key="print" type="primary" className="act-btn-lg" icon={<PrinterOutlined />} onClick={() => navigate(`/print/${c.id}`)}>
         打印报告单
       </Button>,
     );
@@ -301,7 +293,22 @@ export default function CaseDetailPage() {
         />
         <div style={{ marginTop: 12, borderTop: '1px solid #f0f0f0', paddingTop: 12 }}>
           {actionButtons.length > 0 ? (
-            <Space wrap>{actionButtons}</Space>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {submitAction && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <Checkbox
+                    checked={diagVerified}
+                    onChange={(e) => setDiagVerified(e.target.checked)}
+                    style={{ fontWeight: diagVerified ? 400 : 600 }}
+                  >
+                    我已核实诊断内容{aiDiagText != null ? '（含 AI 生成部分）' : ''}
+                  </Checkbox>
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+                {actionButtons}
+              </div>
+            </div>
           ) : (
             <Text type="secondary">
               {c.status === '已作废'

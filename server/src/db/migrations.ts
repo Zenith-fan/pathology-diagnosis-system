@@ -133,6 +133,18 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 6,
+    name: 'users.token_version(主动吊销) + must_change_pw(弱口令首登强改)',
+    up: () => {
+      const cols = new Set(
+        (db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>).map((c) => c.name),
+      );
+      if (!cols.has('token_version')) db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
+      if (!cols.has('must_change_pw')) db.exec('ALTER TABLE users ADD COLUMN must_change_pw INTEGER NOT NULL DEFAULT 0');
+      // 演示弱口令账号标记首登强制改密(已有库不动,仅种子库/显式标记生效)
+    },
+  },
 ];
 
 /** 启动时执行:应用所有 version > user_version 的迁移 */

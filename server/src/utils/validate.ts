@@ -4,6 +4,14 @@ import { ACTIONS, DIAGNOSIS_CATEGORIES, SELF_REGISTER_ROLES, SPECIMEN_TYPES, VIS
 // domain/enums.ts 补充：性别枚举（schema/表单共用）
 export const genderEnum = z.enum(GENDERS);
 
+// 密码策略:至少 8 位且同时包含字母与数字
+export const passwordPolicy = z
+  .string()
+  .min(8, '密码至少 8 位')
+  .max(64)
+  .regex(/[A-Za-z]/, '密码需包含字母')
+  .regex(/\d/, '密码需包含数字');
+
 // 手机号/邮箱（登录与联系方式共用）
 export const PHONE_REGEX = /^1[3-9]\d{9}$/;
 export const EMAIL_REGEX = /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/;
@@ -72,7 +80,7 @@ export const registerSchema = z.object({
     .min(3, '工号至少 3 个字符')
     .max(30)
     .regex(/^[A-Za-z0-9_]+$/, '工号仅限字母、数字、下划线'),
-  password: z.string().min(6, '密码至少 6 位').max(64),
+  password: passwordPolicy,
   name: z.string().trim().min(1, '请填写姓名').max(30),
   role: z.enum(SELF_REGISTER_ROLES),
   phone: z.string().trim().regex(PHONE_REGEX, '手机号格式不正确'),
@@ -98,7 +106,7 @@ export const loginByCodeSchema = z.object({
 export const forgotResetSchema = z.object({
   account: phoneOrEmail,
   code: z.string().regex(/^\d{6}$/, '验证码为 6 位数字'),
-  newPassword: z.string().min(6, '新密码至少 6 位').max(64),
+  newPassword: passwordPolicy,
 });
 
 export const updateMeSchema = z.object({
@@ -117,7 +125,7 @@ export const updateMeSchema = z.object({
 
 export const changePasswordSchema = z.object({
   oldPassword: z.string().min(1, '请填写原密码'),
-  newPassword: z.string().min(6, '新密码至少 6 位').max(64),
+  newPassword: passwordPolicy,
 });
 
 /** AI 小助手 */

@@ -1,10 +1,10 @@
-import { Button, Card, Checkbox, Form, Input, Select, Space, Tabs, Typography } from 'antd';
+import { Alert, Button, Card, Checkbox, Form, Input, Modal, Select, Space, Tabs, Typography } from 'antd';
 import { ExperimentOutlined, IdcardOutlined, LockOutlined, MobileOutlined, UserOutlined } from '@ant-design/icons';
 import { useEffect, useRef, useState } from 'react';
 import type { InputRef } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../stores/auth';
-import { sendCode, resetPassword } from '../api/auth';
+import { sendCode, resetPassword, changePassword } from '../api/auth';
 import { MessageBridge, toast } from '../components/MessageBridge';
 import { SELF_REGISTER_ROLES } from '../constants';
 import type { Role } from '../types';
@@ -68,9 +68,15 @@ export default function LoginPage() {
   const [forgotDemoCode, setForgotDemoCode] = useState('');
   const [sending, setSending] = useState(false);
   const [remember, setRemember] = useState(false);
+  const [forceChange, setForceChange] = useState<{ old: string; fresh: string } | null>(null);
 
-  const afterAuth = (user: { name: string; role: string }, prefix: string) => {
+  const afterAuth = (user: { name: string; role: string; mustChangePw?: boolean }, prefix: string) => {
     toast().success(`${prefix}，${user.name}（${user.role}）`);
+    if (user.mustChangePw) {
+      // 演示弱口令账号:强制改密后才能进入系统
+      setForceChange({ old: '', fresh: '' });
+      return;
+    }
     navigate('/', { replace: true });
   };
 
@@ -164,6 +170,46 @@ export default function LoginPage() {
       }}
     >
       <MessageBridge />
+      <Modal
+        title="首次登录请修改密码"
+        open={!!forceChange}
+        closable={false}
+        maskClosable={false}
+        keyboard={false}
+        okText="修改并进入系统"
+        okButtonProps={{ disabled: !forceChange?.old || !forceChange?.fresh }}
+        onOk={async () => {
+          const fc = forceChange!;
+          try {
+            await changePassword(fc.old, fc.fresh);
+            toast().success('密码已更新');
+            setForceChange(null);
+            navigate('/', { replace: true });
+          } catch {
+            // 错误已统一提示(旧密码错/策略不符)
+          }
+        }}
+      >
+        <Alert
+          type="warning"
+          showIcon
+          message="当前为演示初始密码,安全起见请先设置新密码"
+          description="新密码需至少 8 位,且同时包含字母和数字。"
+          style={{ marginBottom: 12 }}
+        />
+        <Form layout="vertical">
+          <Form.Item label="原密码(123456)">
+            <Input.Password value={forceChange?.old ?? ''} onChange={(e) => setForceChange((f) => (f ? { ...f, old: e.target.value } : f))} />
+          </Form.Item>
+          <Form.Item
+            label="新密码"
+            validateStatus={forceChange?.fresh && !(/^(?=.*[A-Za-z])(?=.*\d).{8,}$/.test(forceChange.fresh)) ? 'error' : ''}
+            help={forceChange?.fresh && !(/^(?=.*[A-Za-z])(?=.*\d).{8,}$/.test(forceChange.fresh)) ? '至少 8 位且包含字母和数字' : ''}
+          >
+            <Input.Password value={forceChange?.fresh ?? ''} onChange={(e) => setForceChange((f) => (f ? { ...f, fresh: e.target.value } : f))} />
+          </Form.Item>
+        </Form>
+      </Modal>
       <Card style={{ width: 420, boxShadow: '0 4px 24px rgba(0,0,0,0.25)' }} styles={{ body: { padding: 28 } }}>
         <Space direction="vertical" size={4} style={{ width: '100%', textAlign: 'center', marginBottom: 20 }}>
           <ExperimentOutlined style={{ fontSize: 34, color: '#1668dc' }} />

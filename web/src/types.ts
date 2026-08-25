@@ -108,3 +108,8 @@ export interface MyActivities {
   list: MyActivity[];
   stats: { total: number; thisMonth: number };
 }
+
+/** 登录响应附带的弱口令标记:首登(演示账号)强制改密 */
+export interface AuthUser extends User {
+  mustChangePw?: boolean;
+}
