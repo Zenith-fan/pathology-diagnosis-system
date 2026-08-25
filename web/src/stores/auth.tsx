@@ -17,8 +17,8 @@ interface RegisterPayload {
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
-  login: (account: string, password: string) => Promise<User>;
-  loginByCode: (account: string, code: string) => Promise<User>;
+  login: (account: string, password: string, remember?: boolean) => Promise<User>;
+  loginByCode: (account: string, code: string, remember?: boolean) => Promise<User>;
   register: (payload: RegisterPayload) => Promise<User>;
   reload: () => Promise<User | null>;
   logout: () => void;
@@ -43,16 +43,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const login = useCallback(async (account: string, password: string) => {
+  const login = useCallback(async (account: string, password: string, remember = false) => {
     const r = await apiLogin(account, password);
-    setToken(r.token);
+    setToken(r.token, remember);
     setUser(r.user);
     return r.user;
   }, []);
 
-  const loginByCode = useCallback(async (account: string, code: string) => {
+  const loginByCode = useCallback(async (account: string, code: string, remember = false) => {
     const r = await apiLoginByCode(account, code);
-    setToken(r.token);
+    setToken(r.token, remember);
     setUser(r.user);
     return r.user;
   }, []);

@@ -36,6 +36,7 @@ export default function CaseListPage({ voided = false }: { voided?: boolean }) {
   const [loading, setLoading] = useState(false);
   const [voidTarget, setVoidTarget] = useState<CaseRow | null>(null);
   const [voidRemark, setVoidRemark] = useState('');
+  const [actingId, setActingId] = useState<number | null>(null); // 行内快速操作防重复提交
 
   const page = Number(searchParams.get('page') ?? 1);
   const pageSize = Number(searchParams.get('pageSize') ?? 20);
@@ -102,12 +103,15 @@ export default function CaseListPage({ voided = false }: { voided?: boolean }) {
   };
 
   const doTransition = async (row: CaseRow, action: Action, options: { remark?: string } = {}) => {
+    setActingId(row.id);
     try {
       const result = await transition(row.id, action, options);
       toast().success(`${ACTION_LABEL[action]}成功：${row.pathology_no} → ${result.caseRow.status}`);
       load();
     } catch {
       // 统一错误提示
+    } finally {
+      setActingId(null);
     }
   };
 
@@ -119,7 +123,7 @@ export default function CaseListPage({ voided = false }: { voided?: boolean }) {
   ) =>
     opts.confirm ? (
       <Popconfirm key={key} title={opts.confirm} onConfirm={opts.onClick}>
-        <Button type="link" size="small" className="act-btn" danger={opts.danger}>
+        <Button type="link" size="small" className="act-btn" danger={opts.danger} loading={actingId !== null}>
           {label}
         </Button>
       </Popconfirm>
@@ -353,6 +357,7 @@ export default function CaseListPage({ voided = false }: { voided?: boolean }) {
       <Modal
         title={`作废 ${voidTarget?.pathology_no ?? ''}`}
         open={!!voidTarget}
+        okButtonProps={{ loading: actingId !== null }}
         onOk={async () => {
           if (!voidTarget) return;
           if (!voidRemark.trim()) {

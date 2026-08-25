@@ -1,15 +1,28 @@
+import { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { Spin } from 'antd';
 import { useAuth } from './stores/auth';
 import AppLayout from './layouts/AppLayout';
 import LoginPage from './pages/LoginPage';
-import DashboardPage from './pages/DashboardPage';
-import CaseListPage from './pages/cases/CaseListPage';
-import CaseNewPage from './pages/cases/CaseNewPage';
-import CaseDetailPage from './pages/cases/CaseDetailPage';
-import PrintPage from './pages/print/PrintPage';
-import PatientListPage from './pages/patients/PatientListPage';
-import StatsPage from './pages/stats/StatsPage';
-import ProfilePage from './pages/ProfilePage';
+
+// 路由级代码分割:各页面独立 chunk,首屏只加载当前路由
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const CaseListPage = lazy(() => import('./pages/cases/CaseListPage'));
+const CaseNewPage = lazy(() => import('./pages/cases/CaseNewPage'));
+const CaseDetailPage = lazy(() => import('./pages/cases/CaseDetailPage'));
+const PrintPage = lazy(() => import('./pages/print/PrintPage'));
+const PatientListPage = lazy(() => import('./pages/patients/PatientListPage'));
+const StatsPage = lazy(() => import('./pages/stats/StatsPage'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage'));
+
+/** 路由切换时的加载占位 */
+function RouteFallback() {
+  return (
+    <div style={{ padding: 80, textAlign: 'center' }}>
+      <Spin size="large" />
+    </div>
+  );
+}
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -21,34 +34,36 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      {/* 打印页独立于主布局，避免侧边栏/顶栏进入打印输出 */}
-      <Route
-        path="/print/:id"
-        element={
-          <RequireAuth>
-            <PrintPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        element={
-          <RequireAuth>
-            <AppLayout />
-          </RequireAuth>
-        }
-      >
-        <Route path="/" element={<DashboardPage />} />
-        <Route path="/cases" element={<CaseListPage key="cases" />} />
-        <Route path="/voided" element={<CaseListPage key="voided" voided />} />
-        <Route path="/cases/new" element={<CaseNewPage />} />
-        <Route path="/cases/:id" element={<CaseDetailPage />} />
-        <Route path="/patients" element={<PatientListPage />} />
-        <Route path="/stats" element={<StatsPage />} />
-        <Route path="/profile" element={<ProfilePage />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={<RouteFallback />}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        {/* 打印页独立于主布局，避免侧边栏/顶栏进入打印输出 */}
+        <Route
+          path="/print/:id"
+          element={
+            <RequireAuth>
+              <PrintPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          element={
+            <RequireAuth>
+              <AppLayout />
+            </RequireAuth>
+          }
+        >
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/cases" element={<CaseListPage />} />
+          <Route path="/voided" element={<CaseListPage voided />} />
+          <Route path="/cases/new" element={<CaseNewPage />} />
+          <Route path="/cases/:id" element={<CaseDetailPage />} />
+          <Route path="/patients" element={<PatientListPage />} />
+          <Route path="/stats" element={<StatsPage />} />
+          <Route path="/profile" element={<ProfilePage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }

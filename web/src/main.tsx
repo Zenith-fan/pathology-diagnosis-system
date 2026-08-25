@@ -7,13 +7,15 @@ import 'dayjs/locale/zh-cn';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import { AuthProvider } from './stores/auth';
+import ErrorBoundary from './components/ErrorBoundary';
 import './styles/global.css';
 
 dayjs.locale('zh-cn'); // DatePicker/RangePicker 中文必需，与 ConfigProvider 缺一不可
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <ConfigProvider
+    <ErrorBoundary>
+      <ConfigProvider
       locale={zhCN}
       theme={{
         token: { fontSize: 13 },
@@ -31,5 +33,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         </BrowserRouter>
       </AntdApp>
     </ConfigProvider>
+    </ErrorBoundary>
   </React.StrictMode>,
 );
