@@ -97,3 +97,47 @@ CREATE TABLE IF NOT EXISTS ai_messages (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ai_msg_conv ON ai_messages(conversation_id);
+
+CREATE TABLE IF NOT EXISTS specimens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  case_id INTEGER NOT NULL REFERENCES cases(id),
+  specimen_no TEXT NOT NULL,
+  block_no TEXT NOT NULL DEFAULT '',
+  slide_no TEXT NOT NULL DEFAULT '',
+  site TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_specimens_case ON specimens(case_id);
+
+CREATE TABLE IF NOT EXISTS ihc_results (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  case_id INTEGER NOT NULL REFERENCES cases(id),
+  antibody TEXT NOT NULL,
+  positive_rate TEXT NOT NULL DEFAULT '',
+  intensity TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ihc_case ON ihc_results(case_id);
+
+CREATE TABLE IF NOT EXISTS report_versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  case_id INTEGER NOT NULL REFERENCES cases(id),
+  snapshot TEXT NOT NULL,
+  operator_id INTEGER,
+  operator_name TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_report_versions_case ON report_versions(case_id);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  title TEXT NOT NULL,
+  content TEXT NOT NULL DEFAULT '',
+  case_id INTEGER,
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id, is_read);

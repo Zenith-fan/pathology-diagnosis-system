@@ -4,6 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fetchCaseDetail, saveReport, transition } from '../../api/cases';
 import ReportForm, { type ReportFormValue } from '../../components/ReportForm';
+import CaseExtrasPanel from '../../components/CaseExtrasPanel';
+import ReportVersionsDrawer from '../../components/ReportVersionsDrawer';
+import PatientHistoryCard from '../../components/PatientHistoryCard';
 import StatusTag from '../../components/StatusTag';
 import { toast } from '../../components/MessageBridge';
 import { useAuth } from '../../stores/auth';
@@ -37,6 +40,7 @@ export default function CaseDetailPage() {
   // AI 诊断草稿追踪:填入时高亮警示;人工修改后自动解除;提交初诊必须勾选核实
   const [aiDiagText, setAiDiagText] = useState<string | null>(null);
   const [diagVerified, setDiagVerified] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
 
   const load = useCallback(() => {
     if (!id) return;
@@ -219,15 +223,18 @@ export default function CaseDetailPage() {
           </Space>
         }
         extra={
-          <Button
-            onClick={() => {
-              // 返回标本管理时恢复上次的分页/筛选
-              const q = sessionStorage.getItem('casesLastQuery');
-              navigate(`/cases${q || ''}`);
-            }}
-          >
-            返回列表
-          </Button>
+          <Space>
+            <Button onClick={() => setVersionsOpen(true)}>历史版本</Button>
+            <Button
+              onClick={() => {
+                // 返回标本管理时恢复上次的分页/筛选
+                const q = sessionStorage.getItem('casesLastQuery');
+                navigate(`/cases${q || ''}`);
+              }}
+            >
+              返回列表
+            </Button>
+          </Space>
         }
         styles={{ body: { paddingTop: 12 } }}
       >
@@ -307,30 +314,61 @@ export default function CaseDetailPage() {
         </div>
       </Card>
 
-      <Card title="流转记录" style={{ marginTop: 12 }} styles={{ body: { paddingTop: 12 } }}>
-        <Timeline
-          mode="left"
-          items={detail.events.map((e) => ({
-            key: e.id,
-            label: <Text type="secondary" style={{ fontSize: 12 }}>{e.created_at}</Text>,
-            color: EVENT_COLOR[e.action] ?? 'blue',
-            children: (
-              <>
-                <Text strong>{EVENT_LABEL[e.action] ?? e.action}</Text>
-                <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
-                  {e.operator_name}（{e.operator_role}）
-                  {e.from_status ? ` · ${e.from_status} → ${e.to_status}` : ''}
-                </Text>
-                {e.remark && (
-                  <div style={{ fontSize: 12, color: ACTION_DANGER.includes(e.action as never) ? '#cf1322' : '#666' }}>
-                    原因：{e.remark}
-                  </div>
-                )}
-              </>
-            ),
-          }))}
-        />
-      </Card>
+      <div style={{ marginTop: 12 }}>
+        <CaseExtrasPanel caseId={c.id} editable={user.role === '技师' || user.role === '管理员'} showIhc={c.specimen_type === '免疫组化'} />
+      </div>
+
+      <ReportVersionsDrawer
+        caseId={c.id}
+        open={versionsOpen}
+        onClose={() => setVersionsOpen(false)}
+        onRollback={(snapshot) => {
+          if (!editable) {
+            toast().warning('当前状态无编辑权限,无法回滚');
+            return;
+          }
+          setFormValue({
+            ...formValue,
+            grossDescription: snapshot.gross_description,
+            microscopicDescription: snapshot.microscopic_description,
+            diagnosis: snapshot.diagnosis,
+            remarks: snapshot.remarks,
+            diagnosisCategory: snapshot.diagnosis_category,
+          });
+          setAiDiagText(null);
+          toast().success('已回填历史版本内容,确认后请点击「保存草稿」生效');
+        }}
+      />
+
+      <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(280px, 1fr)', gap: 12, alignItems: 'start' }}>
+        <div>
+          <Card title="流转记录" styles={{ body: { paddingTop: 12 } }}>
+            <Timeline
+              mode="left"
+              items={detail.events.map((e) => ({
+                key: e.id,
+                label: <Text type="secondary" style={{ fontSize: 12 }}>{e.created_at}</Text>,
+                color: EVENT_COLOR[e.action] ?? 'blue',
+                children: (
+                  <>
+                    <Text strong>{EVENT_LABEL[e.action] ?? e.action}</Text>
+                    <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                      {e.operator_name}（{e.operator_role}）
+                      {e.from_status ? ` · ${e.from_status} → ${e.to_status}` : ''}
+                    </Text>
+                    {e.remark && (
+                      <div style={{ fontSize: 12, color: ACTION_DANGER.includes(e.action as never) ? '#cf1322' : '#666' }}>
+                        原因：{e.remark}
+                      </div>
+                    )}
+                  </>
+                ),
+              }))}
+            />
+          </Card>
+        </div>
+        <PatientHistoryCard patientId={c.patient_id} currentCaseId={c.id} />
+      </div>
 
       <Modal
         title={`${remarkModal?.title ?? ''} · ${c.pathology_no}`}

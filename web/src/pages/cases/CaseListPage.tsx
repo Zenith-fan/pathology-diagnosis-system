@@ -4,7 +4,7 @@ import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Dayjs } from 'dayjs';
-import { fetchCases, transition } from '../../api/cases';
+import { exportCasesCsv, fetchCases, transition } from '../../api/cases';
 import StatusTag from '../../components/StatusTag';
 import { toast } from '../../components/MessageBridge';
 import { useAuth } from '../../stores/auth';
@@ -281,6 +281,13 @@ export default function CaseListPage({ voided = false }: { voided?: boolean }) {
           <Button icon={<ReloadOutlined />} onClick={load}>
             刷新
           </Button>
+          {!voided && (
+            <Button
+              onClick={() => exportCasesCsv(`?${searchParams.toString()}`).catch(() => toast().error('导出失败'))}
+            >
+              导出 Excel
+            </Button>
+          )}
           {!voided && (
             <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/cases/new')}>
               登记送检
