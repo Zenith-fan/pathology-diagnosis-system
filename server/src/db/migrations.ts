@@ -73,6 +73,18 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 4,
+    name: 'ai_messages token 用量列(prompt/completion/total_tokens)',
+    up: () => {
+      const cols = new Set(
+        (db.prepare('PRAGMA table_info(ai_messages)').all() as Array<{ name: string }>).map((c) => c.name),
+      );
+      if (!cols.has('prompt_tokens')) db.exec('ALTER TABLE ai_messages ADD COLUMN prompt_tokens INTEGER');
+      if (!cols.has('completion_tokens')) db.exec('ALTER TABLE ai_messages ADD COLUMN completion_tokens INTEGER');
+      if (!cols.has('total_tokens')) db.exec('ALTER TABLE ai_messages ADD COLUMN total_tokens INTEGER');
+    },
+  },
 ];
 
 /** 启动时执行:应用所有 version > user_version 的迁移 */

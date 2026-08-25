@@ -1,16 +1,18 @@
-import { Alert, Button, Drawer, Empty, FloatButton, Input, Popconfirm, Space, Spin, Typography } from 'antd';
+import { Alert, Button, Drawer, Empty, FloatButton, Input, Modal, Popconfirm, Space, Spin, Typography } from 'antd';
 import { AudioOutlined, ClearOutlined, DeleteOutlined, HistoryOutlined, LeftOutlined, PlusOutlined, RobotOutlined, SendOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  aiChat,
+  aiChatStream,
   deleteConversation,
   fetchConversationMessages,
   fetchConversations,
+  type AiChatResult,
   type AiConversation,
   type AiMessage,
 } from '../api/ai';
+import { transition } from '../api/cases';
 import { toast } from './MessageBridge';
 
 const { Text } = Typography;
@@ -208,6 +210,30 @@ export default function AiAssistant() {
     }
   };
 
+  /** 不可逆操作(作废/退回):前端弹窗二次确认后才真正执行 */
+  const confirmPending = (pa: NonNullable<AiChatResult['pendingAction']>) => {
+    const label = pa.action === 'void' ? '作废' : '退回初检';
+    Modal.confirm({
+      title: `确认${label} ${pa.pathologyNo}?`,
+      content: `该操作不可逆。原因:${pa.remark || '(未填写)'}`,
+      okText: `确认${label}`,
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          const next = await transition(pa.caseId, pa.action, { remark: pa.remark });
+          toast().success(`${label}成功:${pa.pathologyNo} → ${next.caseRow.status}`);
+          setMessages((prev) => [
+            ...prev,
+            { id: ++idRef.current, role: 'assistant', content: `✓ 已确认执行:${label} ${pa.pathologyNo},当前状态 ${next.caseRow.status}` },
+          ]);
+        } catch {
+          // 统一错误提示
+        }
+      },
+    });
+  };
+
   const send = async () => {
     const text = input.trim();
     if (!text || sending) return;
@@ -216,27 +242,38 @@ export default function AiAssistant() {
     const userMsg: UiMessage = { id: ++idRef.current, role: 'user', content: text };
     setMessages((prev) => [...prev, userMsg]);
     setSending(true);
+    const replyId = ++idRef.current;
     try {
       const history: AiMessage[] = [...messages, userMsg]
         .filter((m) => !m.error && m.id !== 0)
         .slice(-20)
         .map(({ role, content }) => ({ role, content }));
-      const r = await aiChat(history, conversationId ?? undefined);
-      setConversationId(r.conversationId);
-      setMessages((prev) => [...prev, { id: ++idRef.current, role: 'assistant', content: r.reply }]);
-      // 助手要求直接打开病例:自动跳转
-      if (r.openCase) {
-        toast().success(`已为你打开 ${r.openCase.pathologyNo}`);
-        setOpen(false);
-        navigate(`/cases/${r.openCase.caseId}`);
-      }
+      // SSE 流式:增量渲染正在生成的回复
+      setMessages((prev) => [...prev, { id: replyId, role: 'assistant', content: '' }]);
+      const okStream = await aiChatStream(history, conversationId ?? undefined, {
+        onDelta: (chunk) => {
+          setMessages((prev) => prev.map((m) => (m.id === replyId ? { ...m, content: m.content + chunk } : m)));
+        },
+        onDone: (r) => {
+          setConversationId(r.conversationId);
+          if (r.openCase) {
+            toast().success(`已为你打开 ${r.openCase.pathologyNo}`);
+            setOpen(false);
+            navigate(`/cases/${r.openCase.caseId}`);
+          }
+          if (r.pendingAction) confirmPending(r.pendingAction);
+        },
+      });
+      if (!okStream) return;
+      // 兜底:流结束但回复为空(异常情况)
+      setMessages((prev) => {
+        const last = prev.at(-1);
+        return last && last.id === replyId && !last.content ? [...prev.slice(0, -1), { ...last, content: '(空回复)', error: true }] : prev;
+      });
     } catch (e) {
       const msg = e instanceof Error ? e.message : '请求失败';
       if (msg.includes('未配置')) setUnavailable(true);
-      setMessages((prev) => [
-        ...prev,
-        { id: ++idRef.current, role: 'assistant', content: `抱歉，出错了：${msg}`, error: true },
-      ]);
+      setMessages((prev) => prev.map((m) => (m.id === replyId ? { ...m, content: `抱歉，出错了：${msg}`, error: true } : m)));
     } finally {
       setSending(false);
     }

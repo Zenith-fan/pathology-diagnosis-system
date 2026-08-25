@@ -71,7 +71,7 @@ function ReportImageList({
           toast().warning(`每栏最多 ${MAX_IMAGES} 张图片`);
           return false;
         }
-        compressImage(file, 1000, 0.85)
+        compressImage(file, 1024, 0.8)
           .then((dataUrl) => {
             const next = [...latest.current, dataUrl].slice(0, MAX_IMAGES);
             latest.current = next;
@@ -134,11 +134,14 @@ export default function ReportForm({
   onChange,
   readOnly,
   caseId,
+  onAiDiagnosisApplied,
 }: {
   value: ReportFormValue;
   onChange: (v: ReportFormValue) => void;
   readOnly: boolean;
   caseId: number;
+  /** 诊断草稿经 AI 填入时通知父组件(用于"AI 草稿,请核实"警示与提交确认) */
+  onAiDiagnosisApplied?: (text: string) => void;
 }) {
   const set = (patch: Partial<ReportFormValue>) => onChange({ ...value, ...patch });
 
@@ -213,6 +216,7 @@ export default function ReportForm({
         if (draftState.category) patch.diagnosisCategory = draftState.category;
         if ((draftState.remark ?? '').trim()) patch.remarks = draftState.remark!.trim();
         set(patch);
+        onAiDiagnosisApplied?.(draftState.draft);
       } else {
         set({ [key]: draftState.draft } as Partial<ReportFormValue>);
       }
