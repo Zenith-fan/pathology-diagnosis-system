@@ -3,11 +3,11 @@ import { z } from 'zod';
 import { db } from '../db';
 import { AppError } from '../middleware/error';
 import { fmtDateTime } from '../utils/datetime';
-import { aiChatSchema, aiDiagnosisDraftSchema, aiReportDraftSchema } from '../utils/validate';
-import { aiChat, aiDiagnosisDraft, aiReportDraft } from '../services/aiService';
+import { aiChatCore, aiDiagnosisDraft, aiReportDraft, type ChatResult } from '../services/aiService';
 import type { ReqUser } from '../types';
+import { aiChatSchema, aiDiagnosisDraftSchema, aiReportDraftSchema } from '../utils/validate';
 
-/** AI 助手：聊天(可执行操作+历史会话)、报告草稿生成（均需登录，防止 API key 被匿名消耗） */
+/** AI 助手：聊天(可执行操作+历史会话+SSE 流式)、报告草稿生成（均需登录，防止 API key 被匿名消耗） */
 const router = Router();
 
 /** 会话归属校验 */
@@ -16,30 +16,72 @@ function ownConversation(convId: number, userId: number): void {
   if (!conv) throw new AppError(404, '会话不存在');
 }
 
-router.post('/chat', async (req, res) => {
-  const body = aiChatSchema.parse(req.body);
-  const user = req.user as ReqUser;
-  let convId = body.conversationId ?? null;
-  if (convId != null) {
-    ownConversation(convId, user.id);
-  }
-  const { reply, openCase } = await aiChat(body.messages, user);
-
-  // 成功后落库(失败不落,避免重试产生重复消息)
+/** 会话落库(成功后调用,避免重试产生重复消息);返回会话 ID */
+function persistTurn(userId: number, body: z.infer<typeof aiChatSchema>, result: ChatResult): number {
   const now = fmtDateTime();
+  let convId = body.conversationId ?? null;
   if (convId == null) {
     const firstUser = body.messages.find((m) => m.role === 'user');
     const info = db
       .prepare('INSERT INTO ai_conversations (user_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)')
-      .run(user.id, (firstUser?.content ?? '新会话').slice(0, 24), now, now);
+      .run(userId, (firstUser?.content ?? '新会话').slice(0, 24), now, now);
     convId = Number(info.lastInsertRowid);
   }
   const last = body.messages[body.messages.length - 1];
-  const insertMsg = db.prepare('INSERT INTO ai_messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)');
-  if (last?.role === 'user') insertMsg.run(convId, 'user', last.content, now);
-  insertMsg.run(convId, 'assistant', reply, fmtDateTime());
+  const insertMsg = db.prepare(
+    'INSERT INTO ai_messages (conversation_id, role, content, prompt_tokens, completion_tokens, total_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  );
+  if (last?.role === 'user') insertMsg.run(convId, 'user', last.content, null, null, null, now);
+  insertMsg.run(
+    convId,
+    'assistant',
+    result.reply,
+    result.usage?.promptTokens ?? null,
+    result.usage?.completionTokens ?? null,
+    result.usage?.totalTokens ?? null,
+    fmtDateTime(),
+  );
   db.prepare('UPDATE ai_conversations SET updated_at = ? WHERE id = ?').run(fmtDateTime(), convId);
-  res.json({ reply, conversationId: convId, openCase });
+  return convId;
+}
+
+router.post('/chat', async (req, res) => {
+  const body = aiChatSchema.parse(req.body);
+  const user = req.user as ReqUser;
+  if (body.conversationId != null) ownConversation(body.conversationId, user.id);
+  const result = await aiChatCore(body.messages, user);
+  const conversationId = persistTurn(user.id, body, result);
+  res.json({ reply: result.reply, conversationId, openCase: result.openCase, pendingAction: result.pendingAction });
+});
+
+/** SSE 流式聊天:事件 data:{"type":"delta"|"done"|"error",...} */
+router.post('/chat/stream', async (req, res) => {
+  const body = aiChatSchema.parse(req.body);
+  const user = req.user as ReqUser;
+  if (body.conversationId != null) ownConversation(body.conversationId, user.id);
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  const send = (obj: unknown) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
+  try {
+    const result = await aiChatCore(body.messages, user, (text) => send({ type: 'delta', text }));
+    const conversationId = persistTurn(user.id, body, result);
+    send({
+      type: 'done',
+      conversationId,
+      openCase: result.openCase,
+      pendingAction: result.pendingAction,
+      usage: result.usage,
+    });
+  } catch (e) {
+    send({ type: 'error', message: e instanceof Error ? e.message : 'AI 调用失败' });
+  } finally {
+    res.end();
+  }
 });
 
 /** 我的会话列表 */

@@ -2,13 +2,18 @@ import { toast } from '../components/MessageBridge';
 
 const TOKEN_KEY = 'pathology_token';
 
+/**
+ * token 双存储:「记住我」→ localStorage(关浏览器不丢,随 token TTL 过期),
+ * 默认 → sessionStorage(关浏览器即登出)。读取时 localStorage 优先。
+ */
 export function getToken(): string | null {
-  return sessionStorage.getItem(TOKEN_KEY);
+  return localStorage.getItem(TOKEN_KEY) ?? sessionStorage.getItem(TOKEN_KEY);
 }
 
-export function setToken(token: string | null): void {
-  if (token) sessionStorage.setItem(TOKEN_KEY, token);
-  else sessionStorage.removeItem(TOKEN_KEY);
+export function setToken(token: string | null, remember = false): void {
+  localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
+  if (token) (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, token);
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {

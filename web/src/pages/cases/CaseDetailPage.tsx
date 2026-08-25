@@ -1,9 +1,12 @@
-import { Button, Card, Descriptions, Input, Modal, Skeleton, Space, Tag, Timeline, Typography, Popconfirm } from 'antd';
+import { Alert, Button, Card, Checkbox, Descriptions, Input, Modal, Skeleton, Space, Tag, Timeline, Typography, Popconfirm } from 'antd';
 import { PrinterOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fetchCaseDetail, saveReport, transition } from '../../api/cases';
 import ReportForm, { type ReportFormValue } from '../../components/ReportForm';
+import CaseExtrasPanel from '../../components/CaseExtrasPanel';
+import ReportVersionsDrawer from '../../components/ReportVersionsDrawer';
+import PatientHistoryCard from '../../components/PatientHistoryCard';
 import StatusTag from '../../components/StatusTag';
 import { toast } from '../../components/MessageBridge';
 import { useAuth } from '../../stores/auth';
@@ -34,6 +37,10 @@ export default function CaseDetailPage() {
   const [acting, setActing] = useState(false);
   const [remarkModal, setRemarkModal] = useState<{ action: 'reject' | 'void'; title: string } | null>(null);
   const [remark, setRemark] = useState('');
+  // AI 诊断草稿追踪:填入时高亮警示;人工修改后自动解除;提交初诊必须勾选核实
+  const [aiDiagText, setAiDiagText] = useState<string | null>(null);
+  const [diagVerified, setDiagVerified] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
 
   const load = useCallback(() => {
     if (!id) return;
@@ -71,6 +78,12 @@ export default function CaseDetailPage() {
   const apply = (next: CaseDetail) => {
     setDetail(next);
     setFormValue(reportToForm(next));
+    setAiDiagText(null); // 服务端返回(保存/流转)后以人工确认内容为准
+  };
+
+  const updateFormValue = (v: ReportFormValue) => {
+    setFormValue(v);
+    if (aiDiagText != null && v.diagnosis !== aiDiagText) setAiDiagText(null); // 人工修改诊断 → 解除 AI 标记
   };
 
   const doAction = async (action: string, options: { remark?: string } = {}, withReport = false) => {
@@ -97,6 +110,10 @@ export default function CaseDetailPage() {
     }
     if (!formValue.diagnosisCategory) {
       toast().error('提交初诊前必须选择诊断分类');
+      return;
+    }
+    if (!diagVerified) {
+      toast().warning('请先勾选"我已核实诊断内容"再提交初诊');
       return;
     }
     await doAction('submit-diagnosis', {}, true);
@@ -146,6 +163,14 @@ export default function CaseDetailPage() {
   const submitAction = actions.find((a) => a.action === 'submit-diagnosis');
   if (submitAction) {
     actionButtons.push(
+      <Checkbox
+        key="verify"
+        checked={diagVerified}
+        onChange={(e) => setDiagVerified(e.target.checked)}
+        style={{ fontWeight: diagVerified ? 400 : 600 }}
+      >
+        我已核实诊断内容{aiDiagText != null ? '(含 AI 生成部分)' : ''}
+      </Checkbox>,
       <Button key="submit" type="primary" loading={acting} onClick={handleSubmitDiagnosis}>
         {ACTION_LABEL['submit-diagnosis']}
       </Button>,
@@ -198,15 +223,18 @@ export default function CaseDetailPage() {
           </Space>
         }
         extra={
-          <Button
-            onClick={() => {
-              // 返回标本管理时恢复上次的分页/筛选
-              const q = sessionStorage.getItem('casesLastQuery');
-              navigate(`/cases${q || ''}`);
-            }}
-          >
-            返回列表
-          </Button>
+          <Space>
+            <Button onClick={() => setVersionsOpen(true)}>历史版本</Button>
+            <Button
+              onClick={() => {
+                // 返回标本管理时恢复上次的分页/筛选
+                const q = sessionStorage.getItem('casesLastQuery');
+                navigate(`/cases${q || ''}`);
+              }}
+            >
+              返回列表
+            </Button>
+          </Space>
         }
         styles={{ body: { paddingTop: 12 } }}
       >
@@ -252,7 +280,25 @@ export default function CaseDetailPage() {
           ) : null
         }
       >
-        <ReportForm value={formValue} onChange={setFormValue} readOnly={!editable} caseId={c.id} />
+        {aiDiagText != null && (
+          <Alert
+            type="warning"
+            showIcon
+            message="AI 草稿,请核实"
+            description="病理诊断当前为 AI 生成内容,仅作参考——请医师逐字核实与修改后再提交。人工修改后此提示自动消失。"
+            style={{ marginBottom: 12 }}
+          />
+        )}
+        <ReportForm
+          value={formValue}
+          onChange={updateFormValue}
+          readOnly={!editable}
+          caseId={c.id}
+          onAiDiagnosisApplied={(text) => {
+            setAiDiagText(text);
+            setDiagVerified(false); // 新的 AI 草稿需重新核实
+          }}
+        />
         <div style={{ marginTop: 12, borderTop: '1px solid #f0f0f0', paddingTop: 12 }}>
           {actionButtons.length > 0 ? (
             <Space wrap>{actionButtons}</Space>
@@ -268,30 +314,61 @@ export default function CaseDetailPage() {
         </div>
       </Card>
 
-      <Card title="流转记录" style={{ marginTop: 12 }} styles={{ body: { paddingTop: 12 } }}>
-        <Timeline
-          mode="left"
-          items={detail.events.map((e) => ({
-            key: e.id,
-            label: <Text type="secondary" style={{ fontSize: 12 }}>{e.created_at}</Text>,
-            color: EVENT_COLOR[e.action] ?? 'blue',
-            children: (
-              <>
-                <Text strong>{EVENT_LABEL[e.action] ?? e.action}</Text>
-                <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
-                  {e.operator_name}（{e.operator_role}）
-                  {e.from_status ? ` · ${e.from_status} → ${e.to_status}` : ''}
-                </Text>
-                {e.remark && (
-                  <div style={{ fontSize: 12, color: ACTION_DANGER.includes(e.action as never) ? '#cf1322' : '#666' }}>
-                    原因：{e.remark}
-                  </div>
-                )}
-              </>
-            ),
-          }))}
-        />
-      </Card>
+      <div style={{ marginTop: 12 }}>
+        <CaseExtrasPanel caseId={c.id} editable={user.role === '技师' || user.role === '管理员'} showIhc={c.specimen_type === '免疫组化'} />
+      </div>
+
+      <ReportVersionsDrawer
+        caseId={c.id}
+        open={versionsOpen}
+        onClose={() => setVersionsOpen(false)}
+        onRollback={(snapshot) => {
+          if (!editable) {
+            toast().warning('当前状态无编辑权限,无法回滚');
+            return;
+          }
+          setFormValue({
+            ...formValue,
+            grossDescription: snapshot.gross_description,
+            microscopicDescription: snapshot.microscopic_description,
+            diagnosis: snapshot.diagnosis,
+            remarks: snapshot.remarks,
+            diagnosisCategory: snapshot.diagnosis_category,
+          });
+          setAiDiagText(null);
+          toast().success('已回填历史版本内容,确认后请点击「保存草稿」生效');
+        }}
+      />
+
+      <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(280px, 1fr)', gap: 12, alignItems: 'start' }}>
+        <div>
+          <Card title="流转记录" styles={{ body: { paddingTop: 12 } }}>
+            <Timeline
+              mode="left"
+              items={detail.events.map((e) => ({
+                key: e.id,
+                label: <Text type="secondary" style={{ fontSize: 12 }}>{e.created_at}</Text>,
+                color: EVENT_COLOR[e.action] ?? 'blue',
+                children: (
+                  <>
+                    <Text strong>{EVENT_LABEL[e.action] ?? e.action}</Text>
+                    <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                      {e.operator_name}（{e.operator_role}）
+                      {e.from_status ? ` · ${e.from_status} → ${e.to_status}` : ''}
+                    </Text>
+                    {e.remark && (
+                      <div style={{ fontSize: 12, color: ACTION_DANGER.includes(e.action as never) ? '#cf1322' : '#666' }}>
+                        原因：{e.remark}
+                      </div>
+                    )}
+                  </>
+                ),
+              }))}
+            />
+          </Card>
+        </div>
+        <PatientHistoryCard patientId={c.patient_id} currentCaseId={c.id} />
+      </div>
 
       <Modal
         title={`${remarkModal?.title ?? ''} · ${c.pathology_no}`}

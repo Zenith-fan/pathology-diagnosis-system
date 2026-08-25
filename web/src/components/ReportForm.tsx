@@ -1,9 +1,9 @@
-import { Button, Checkbox, Form, Image, Input, Modal, Select, Space, Typography, Upload } from 'antd';
+import { Button, Card, Checkbox, Form, Image, Input, Modal, Select, Space, Typography, Upload } from 'antd';
 import { DeleteOutlined, EyeOutlined, PlusOutlined, RobotOutlined } from '@ant-design/icons';
 import { useRef, useState } from 'react';
 import DiagnosisCategoryTag from './DiagnosisCategoryTag';
 import { toast } from './MessageBridge';
-import { DIAGNOSIS_CATEGORIES } from '../constants';
+import { DIAGNOSIS_CATEGORIES, REPORT_TEMPLATES, type ReportTemplate } from '../constants';
 import { compressImage } from '../utils/image';
 import { aiDiagnosisDraft, aiReportDraft } from '../api/ai';
 
@@ -71,7 +71,7 @@ function ReportImageList({
           toast().warning(`每栏最多 ${MAX_IMAGES} 张图片`);
           return false;
         }
-        compressImage(file, 1000, 0.85)
+        compressImage(file, 1024, 0.8)
           .then((dataUrl) => {
             const next = [...latest.current, dataUrl].slice(0, MAX_IMAGES);
             latest.current = next;
@@ -134,11 +134,14 @@ export default function ReportForm({
   onChange,
   readOnly,
   caseId,
+  onAiDiagnosisApplied,
 }: {
   value: ReportFormValue;
   onChange: (v: ReportFormValue) => void;
   readOnly: boolean;
   caseId: number;
+  /** 诊断草稿经 AI 填入时通知父组件(用于"AI 草稿,请核实"警示与提交确认) */
+  onAiDiagnosisApplied?: (text: string) => void;
 }) {
   const set = (patch: Partial<ReportFormValue>) => onChange({ ...value, ...patch });
 
@@ -152,6 +155,23 @@ export default function ReportForm({
     remark?: string;
   } | null>(null);
   const [drafting, setDrafting] = useState(false);
+  const [tplOpen, setTplOpen] = useState(false);
+
+  const applyTemplate = (tpl: ReportTemplate) => {
+    const doApply = () => {
+      set({ grossDescription: tpl.gross, microscopicDescription: tpl.micro });
+      setTplOpen(false);
+    };
+    if (value.grossDescription.trim() || value.microscopicDescription.trim()) {
+      Modal.confirm({
+        title: '当前已有描述内容',
+        content: `插入模板「${tpl.name}」将覆盖肉眼所见与镜下所见,确认?`,
+        okText: '覆盖',
+        cancelText: '取消',
+        onOk: doApply,
+      });
+    } else doApply();
+  };
 
   const sectionImages = (section: 'gross' | 'micro' | 'diagnosis'): string[] =>
     section === 'gross' ? value.grossImages : value.microImages;
@@ -213,6 +233,7 @@ export default function ReportForm({
         if (draftState.category) patch.diagnosisCategory = draftState.category;
         if ((draftState.remark ?? '').trim()) patch.remarks = draftState.remark!.trim();
         set(patch);
+        onAiDiagnosisApplied?.(draftState.draft);
       } else {
         set({ [key]: draftState.draft } as Partial<ReportFormValue>);
       }
@@ -259,6 +280,11 @@ export default function ReportForm({
         label={
           <Space size={10}>
             肉眼所见 {aiLink('gross')}
+            {!readOnly && (
+              <a style={{ fontSize: 12, fontWeight: 400 }} onClick={() => setTplOpen(true)}>
+                📋 插入模板
+              </a>
+            )}
           </Space>
         }
         style={{ marginBottom: 0 }}
@@ -424,6 +450,30 @@ export default function ReportForm({
             )}
           </>
         )}
+      </Modal>
+
+      <Modal title="报告模板库" open={tplOpen} onCancel={() => setTplOpen(false)} footer={null} width={620}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          {REPORT_TEMPLATES.map((tpl) => (
+            <Card
+              key={tpl.key}
+              size="small"
+              hoverable
+              onClick={() => applyTemplate(tpl)}
+              styles={{ body: { padding: '8px 10px' } }}
+            >
+              <div style={{ fontWeight: 600 }}>
+                {tpl.name} <Text type="secondary" style={{ fontWeight: 400, fontSize: 12 }}>({tpl.category})</Text>
+              </div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {tpl.gross.slice(0, 40)}…
+              </Text>
+            </Card>
+          ))}
+        </div>
+        <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 10 }}>
+          点击模板将填充肉眼所见与镜下所见(已有内容会先确认);X 为占位符,请按实际替换。
+        </Text>
       </Modal>
     </Form>
   );

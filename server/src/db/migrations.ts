@@ -73,6 +73,66 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 4,
+    name: 'ai_messages token 用量列(prompt/completion/total_tokens)',
+    up: () => {
+      const cols = new Set(
+        (db.prepare('PRAGMA table_info(ai_messages)').all() as Array<{ name: string }>).map((c) => c.name),
+      );
+      if (!cols.has('prompt_tokens')) db.exec('ALTER TABLE ai_messages ADD COLUMN prompt_tokens INTEGER');
+      if (!cols.has('completion_tokens')) db.exec('ALTER TABLE ai_messages ADD COLUMN completion_tokens INTEGER');
+      if (!cols.has('total_tokens')) db.exec('ALTER TABLE ai_messages ADD COLUMN total_tokens INTEGER');
+    },
+  },
+  {
+    version: 5,
+    name: '实物流程与协作表(specimens/ihc_results/report_versions/messages)',
+    up: () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS specimens (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          case_id INTEGER NOT NULL REFERENCES cases(id),
+          specimen_no TEXT NOT NULL,
+          block_no TEXT NOT NULL DEFAULT '',
+          slide_no TEXT NOT NULL DEFAULT '',
+          site TEXT NOT NULL DEFAULT '',
+          note TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_specimens_case ON specimens(case_id);
+        CREATE TABLE IF NOT EXISTS ihc_results (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          case_id INTEGER NOT NULL REFERENCES cases(id),
+          antibody TEXT NOT NULL,
+          positive_rate TEXT NOT NULL DEFAULT '',
+          intensity TEXT NOT NULL DEFAULT '',
+          location TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_ihc_case ON ihc_results(case_id);
+        CREATE TABLE IF NOT EXISTS report_versions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          case_id INTEGER NOT NULL REFERENCES cases(id),
+          snapshot TEXT NOT NULL,
+          operator_id INTEGER,
+          operator_name TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_report_versions_case ON report_versions(case_id);
+        CREATE TABLE IF NOT EXISTS messages (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL REFERENCES users(id),
+          title TEXT NOT NULL,
+          content TEXT NOT NULL DEFAULT '',
+          case_id INTEGER,
+          is_read INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id, is_read);
+      `);
+    },
+  },
 ];
 
 /** 启动时执行:应用所有 version > user_version 的迁移 */

@@ -10,10 +10,13 @@ import {
   MenuUnfoldOutlined,
   MenuFoldOutlined,
 } from '@ant-design/icons';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../stores/auth';
 import { MessageBridge } from '../components/MessageBridge';
+import { fetchMessages, markAllMessagesRead, markMessageRead } from '../api/messages';
+import { Badge, Empty, Typography } from 'antd';
+import { BellOutlined } from '@ant-design/icons';
 import AiAssistant from '../components/AiAssistant';
 import { ROLE_COLOR } from '../constants';
 
@@ -29,9 +32,18 @@ const MENU_ITEMS = [
 
 export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
+  const [notices, setNotices] = useState<{ list: import('../api/messages').MessageRow[]; unread: number }>({ list: [], unread: 0 });
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+
+  // 站内消息:30 秒轮询未读数
+  const pollNotices = () => fetchMessages().then(setNotices).catch(() => {});
+  useEffect(() => {
+    pollNotices();
+    const t = setInterval(pollNotices, 30_000);
+    return () => clearInterval(t);
+  }, []);
 
   const selectedKey =
     location.pathname === '/'
@@ -84,6 +96,34 @@ export default function AppLayout() {
           <span style={{ color: '#999', fontSize: 13 }}>
             ××医院病理科 · 病理报告管理系统
           </span>
+          <Dropdown
+            menu={{
+              items:
+                notices.list.length === 0
+                  ? [{ key: 'empty', label: <Empty style={{ margin: '8px auto', width: 200 }} description="暂无消息" /> }]
+                  : notices.list.slice(0, 8).map((m) => ({
+                      key: m.id,
+                      label: (
+                        <div style={{ width: 300, opacity: m.is_read ? 0.55 : 1 }} onClick={() => { markMessageRead(m.id).then(pollNotices); if (m.case_id) navigate(`/cases/${m.case_id}`); }}>
+                          <div style={{ fontWeight: m.is_read ? 400 : 600, fontSize: 13 }}>{m.title}</div>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            {m.content.slice(0, 40)}…
+                          </Typography.Text>
+                        </div>
+                      ),
+                    })),
+              ...(notices.unread > 0
+                ? [
+                    { type: 'divider' as const },
+                    { key: 'readall', label: <a onClick={() => markAllMessagesRead().then(pollNotices)}>全部标记已读</a> },
+                  ]
+                : []),
+            }}
+          >
+            <Badge count={notices.unread} size="small" style={{ cursor: 'pointer', marginRight: 12 }}>
+              <BellOutlined style={{ fontSize: 16, cursor: 'pointer' }} />
+            </Badge>
+          </Dropdown>
           <Dropdown
             menu={{
               items: [

@@ -6,6 +6,7 @@ import { AppError } from '../middleware/error';
 import type { ReqUser } from '../types';
 import { createCase, transitionCase } from './caseService';
 import { toDataUrlForLlm } from '../utils/imageStore';
+import { logger } from '../utils/logger';
 
 /** AI 服务配置：server/data/ai-config.json（目录已被 .gitignore，key 不进仓库） */
 interface AiConfig {
@@ -228,6 +229,20 @@ function runTransitionCase(args: Record<string, unknown>, user: ReqUser): string
     if (!row) return JSON.stringify({ ok: false, message: `病理号 ${no} 不存在` });
     const action = String(args.action ?? '') as 'sample' | 'prepare' | 'submit-diagnosis' | 'approve' | 'reject' | 'void';
     const remark = String(args.remark ?? '').trim();
+    // 不可逆操作:代码级拦截,交由前端弹窗确认(不依赖模型自觉)
+    if (action === 'void' || action === 'reject') {
+      if (args.confirmed !== true) {
+        if (!remark) return JSON.stringify({ ok: false, message: action === 'void' ? '作废必须填写原因' : '退回必须填写原因' });
+        return JSON.stringify({
+          pending: true,
+          message: '该操作不可逆,已转为界面确认流程,等待用户在弹窗中确认后执行。请告知用户查看弹窗。',
+          caseId: row.id,
+          pathologyNo: no,
+          action,
+          remark,
+        });
+      }
+    }
     const detail = transitionCase(row.id, action, remark, undefined, user);
     return JSON.stringify({
       ok: true,
@@ -325,18 +340,44 @@ interface LlmTurn {
   toolCalls: Array<{ id: string; name: string; arguments: string }>;
 }
 
-/** 常思型模型(如 glm-5.3)不支持 disabled,报错后改为不传 thinking 参数重试 */
+interface LlmUsage {
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+}
+
+/** fetch 包装:指数退避重试(网络错误/429/5xx,最多 3 次;其他 4xx 业务错误不重试) */
+async function fetchWithRetry(url: string, init: RequestInit, retries = 3): Promise<Response> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (attempt > 0) {
+      const delay = 800 * 3 ** (attempt - 1) + Math.random() * 400; // ~0.8s / 2.4s / 7.2s + 抖动
+      await new Promise((r) => setTimeout(r, delay));
+    }
+    try {
+      const res = await fetch(url, init);
+      if (res.ok || (res.status < 500 && res.status !== 429) || attempt === retries) return res;
+      lastErr = new Error(`HTTP ${res.status}`);
+    } catch (e) {
+      lastErr = e;
+      if (attempt === retries) throw e;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+}
+
+/** 非流式调用(报告/诊断草稿):thinking 自适应 + 重试 */
 async function llmRequest(
   messages: Array<Record<string, unknown>>,
   cfg: AiConfig,
   model: string,
   tools?: unknown[],
-): Promise<LlmTurn> {
+): Promise<LlmTurn & { usage?: LlmUsage }> {
   const request = async (thinkingType: string | null): Promise<Response> => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 90_000);
+    const timer = setTimeout(() => controller.abort(), 120_000);
     try {
-      return await fetch(`${cfg.baseUrl}/chat/completions`, {
+      return await fetchWithRetry(`${cfg.baseUrl}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
         body: JSON.stringify({
@@ -371,17 +412,127 @@ async function llmRequest(
           tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }>;
         };
       }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
     };
     const msg = json.choices?.[0]?.message;
     const content = msg?.content?.trim() ?? '';
     const toolCalls = msg?.tool_calls?.map((tc) => ({ id: tc.id, name: tc.function.name, arguments: tc.function.arguments })) ?? [];
+    if (json.usage) {
+      logger.info({ model, prompt: json.usage.prompt_tokens, completion: json.usage.completion_tokens }, 'AI token 用量');
+    }
     if (!content && toolCalls.length === 0) throw new AppError(502, 'AI 服务返回了空回复');
-    return { content, toolCalls };
+    return {
+      content,
+      toolCalls,
+      usage: json.usage
+        ? { promptTokens: json.usage.prompt_tokens, completionTokens: json.usage.completion_tokens, totalTokens: json.usage.total_tokens }
+        : undefined,
+    };
   } catch (e) {
     if (e instanceof AppError) throw e;
     if (e instanceof Error && e.name === 'AbortError') throw new AppError(504, 'AI 服务响应超时，请稍后再试');
     throw new AppError(502, `AI 服务调用失败：${e instanceof Error ? e.message : String(e)}`);
   }
+}
+
+/** 流式调用(聊天):边生成边回调 onDelta;返回聚合结果(含 tool_calls 与 usage) */
+async function llmRequestStream(
+  messages: Array<Record<string, unknown>>,
+  cfg: AiConfig,
+  model: string,
+  tools: unknown[],
+  onDelta: (text: string) => void,
+): Promise<LlmTurn & { usage?: LlmUsage }> {
+  const request = async (thinkingType: string | null): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 180_000); // 流式生成整体放宽
+    try {
+      return await fetchWithRetry(`${cfg.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature: 0.6,
+          stream: true,
+          ...(thinkingType ? { thinking: { type: thinkingType } } : {}),
+          tools,
+          tool_choice: 'auto',
+        }),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let res = await request('disabled');
+  if (!res.ok && res.status === 400) {
+    const t = await res.clone().text().catch(() => '');
+    if (t.includes('不支持关闭思考')) res = await request(null);
+  }
+
+  if (!res.ok || !res.body) {
+    const text = res.ok ? '' : await res.text().catch(() => '');
+    throw new AppError(502, `AI 服务返回错误(${res.status}):${text.slice(0, 300) || res.statusText}`);
+  }
+
+  // 解析上游 SSE,聚合 content 增量与 tool_calls 分片
+  const toolAcc = new Map<number, { id: string; name: string; arguments: string }>();
+  let content = '';
+  let usage: LlmUsage | undefined;
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const parts = buf.split('\n\n');
+      buf = parts.pop() ?? '';
+      for (const part of parts) {
+        for (const line of part.split('\n')) {
+          if (!line.startsWith('data:')) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === '[DONE]') continue;
+          let j: {
+            choices?: Array<{
+              delta?: {
+                content?: string;
+                tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }>;
+              };
+            }>;
+            usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+          };
+          try {
+            j = JSON.parse(payload);
+          } catch {
+            continue;
+          }
+          if (j.usage) usage = { promptTokens: j.usage.prompt_tokens, completionTokens: j.usage.completion_tokens, totalTokens: j.usage.total_tokens };
+          const delta = j.choices?.[0]?.delta;
+          if (!delta) continue;
+          if (delta.content) {
+            content += delta.content;
+            onDelta(delta.content);
+          }
+          for (const tc of delta.tool_calls ?? []) {
+            const cur = toolAcc.get(tc.index) ?? { id: '', name: '', arguments: '' };
+            cur.id = tc.id ?? cur.id;
+            cur.name = tc.function?.name ?? cur.name;
+            cur.arguments += tc.function?.arguments ?? '';
+            toolAcc.set(tc.index, cur);
+          }
+        }
+      }
+    }
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') throw new AppError(504, 'AI 服务响应超时，请稍后再试');
+    throw new AppError(502, `AI 流式调用失败：${e instanceof Error ? e.message : String(e)}`);
+  }
+  const toolCalls = [...toolAcc.entries()].sort(([a], [b]) => a - b).map(([, v]) => v).filter((v) => v.name);
+  return { content: content.trim(), toolCalls, usage };
 }
 
 /** 普通调用(无工具),只要正文 */
@@ -395,11 +546,30 @@ async function callLlm(
   return r.content;
 }
 
-/** 聊天:操作助手——可查询患者/病例,并直接执行登记与流转操作(以当前用户身份);open_case 触发前端自动跳转 */
-export async function aiChat(
+export interface PendingAction {
+  caseId: number;
+  pathologyNo: string;
+  action: 'void' | 'reject';
+  remark: string;
+}
+
+export interface ChatResult {
+  reply: string;
+  openCase?: { caseId: number; pathologyNo: string };
+  pendingAction?: PendingAction;
+  usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
+}
+
+/**
+ * 聊天核心:工具循环 + 流式回调。
+ * - onDelta:正文增量(流式输出给前端)
+ * - 不可逆操作(void/reject)在工具层拦截,返回 pendingAction 由前端弹窗确认后另行执行
+ */
+export async function aiChatCore(
   history: ChatMessage[],
   user: ReqUser,
-): Promise<{ reply: string; openCase?: { caseId: number; pathologyNo: string } }> {
+  onDelta?: (text: string) => void,
+): Promise<ChatResult> {
   const cfg = loadAiConfig();
   if (!cfg) throw new AppError(503, 'AI 助手未配置（缺少 server/data/ai-config.json 中的 apiKey）');
   const messages: Array<Record<string, unknown>> = [
@@ -408,9 +578,19 @@ export async function aiChat(
   ];
   const tools = [PATIENT_TOOL, ...OPERATION_TOOLS];
   let openCase: { caseId: number; pathologyNo: string } | undefined;
+  let pendingAction: PendingAction | undefined;
+  const usageSum = { promptTokens: 0, completionTokens: 0, totalTokens: 0, count: 0 };
   for (let round = 0; round < 5; round++) {
-    const r = await llmRequest(messages, cfg, cfg.model, tools);
-    if (r.toolCalls.length === 0) return { reply: r.content, openCase };
+    const r = onDelta
+      ? await llmRequestStream(messages, cfg, cfg.model, tools, onDelta)
+      : await llmRequest(messages, cfg, cfg.model, tools);
+    if (r.usage?.totalTokens) {
+      usageSum.promptTokens += r.usage.promptTokens ?? 0;
+      usageSum.completionTokens += r.usage.completionTokens ?? 0;
+      usageSum.totalTokens += r.usage.totalTokens;
+      usageSum.count += 1;
+    }
+    if (r.toolCalls.length === 0) return { reply: r.content, openCase, pendingAction, usage: usageSum.count ? usageSum : undefined };
     messages.push({
       role: 'assistant',
       content: r.content,
@@ -422,18 +602,33 @@ export async function aiChat(
     });
     for (const tc of r.toolCalls) {
       const result = runTool(tc.name, tc.arguments, user);
-      if (tc.name === 'open_case') {
-        try {
-          const j = JSON.parse(result) as { ok?: boolean; caseId?: number; pathologyNo?: string };
-          if (j.ok && j.caseId && j.pathologyNo) openCase = { caseId: j.caseId, pathologyNo: j.pathologyNo };
-        } catch {
-          // 忽略解析失败
+      try {
+        const j = JSON.parse(result) as {
+          ok?: boolean;
+          caseId?: number;
+          pathologyNo?: string;
+          pending?: boolean;
+          action?: 'void' | 'reject';
+          remark?: string;
+        };
+        if (tc.name === 'open_case' && j.ok && j.caseId && j.pathologyNo) {
+          openCase = { caseId: j.caseId, pathologyNo: j.pathologyNo };
         }
+        if (j.pending && j.caseId && j.pathologyNo && (j.action === 'void' || j.action === 'reject')) {
+          pendingAction = { caseId: j.caseId, pathologyNo: j.pathologyNo, action: j.action, remark: j.remark ?? '' };
+        }
+      } catch {
+        // 忽略解析失败
       }
       messages.push({ role: 'tool', tool_call_id: tc.id, content: result });
     }
   }
-  return { reply: '抱歉，操作未能完成，请换个说法试试。', openCase };
+  return { reply: '抱歉，操作未能完成，请换个说法试试。', openCase, pendingAction, usage: usageSum.count ? usageSum : undefined };
+}
+
+/** 兼容旧签名:非流式聊天 */
+export async function aiChat(history: ChatMessage[], user: ReqUser): Promise<ChatResult> {
+  return aiChatCore(history, user);
 }
 
 /** 报告草稿：按病例信息 + 医师关键词生成肉眼/镜下描述；传入图片时用视觉模型结合图片 */
@@ -459,7 +654,7 @@ export async function aiReportDraft(
 ${images?.length ? '- 病理图片已随消息附上：请观察图片并结合上述信息撰写描述；若图片内容与「${field}」性质不符（例如镜下图用于大体描述），以文字信息为主、不要硬套图片内容。\n' : ''}
 要求：符合中文病理报告书写规范；一段式描述，约 80–200 字；只输出描述正文，不要标题、编号或解释；关键信息和图片中没有的具体数值（大小、数量等）不要编造。`;
 
-  const llmImages = (images ?? []).map(toDataUrlForLlm).filter((v): v is string => v != null).slice(0, 3);
+  const llmImages = (await Promise.all((images ?? []).map((p) => toDataUrlForLlm(p)))).filter((v): v is string => v != null).slice(0, 3);
   const msgs = llmImages.length
     ? [
         {
@@ -511,7 +706,7 @@ ${images?.length ? '- 镜下图片已随消息附上，请一并参考。\n' : '
 注：建议随访复查。
 分类：良性`;
 
-  const llmImages = (images ?? []).map(toDataUrlForLlm).filter((v): v is string => v != null).slice(0, 3);
+  const llmImages = (await Promise.all((images ?? []).map((p) => toDataUrlForLlm(p)))).filter((v): v is string => v != null).slice(0, 3);
   const msgs = llmImages.length
     ? [
         {

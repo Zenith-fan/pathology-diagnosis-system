@@ -1,4 +1,4 @@
-import { Button, Card, Form, Input, Select, Space, Tabs, Typography } from 'antd';
+import { Button, Card, Checkbox, Form, Input, Select, Space, Tabs, Typography } from 'antd';
 import { ExperimentOutlined, IdcardOutlined, LockOutlined, MobileOutlined, UserOutlined } from '@ant-design/icons';
 import { useEffect, useRef, useState } from 'react';
 import type { InputRef } from 'antd';
@@ -67,6 +67,7 @@ export default function LoginPage() {
   const [loginDemoCode, setLoginDemoCode] = useState('');
   const [forgotDemoCode, setForgotDemoCode] = useState('');
   const [sending, setSending] = useState(false);
+  const [remember, setRemember] = useState(false);
 
   const afterAuth = (user: { name: string; role: string }, prefix: string) => {
     toast().success(`${prefix}，${user.name}（${user.role}）`);
@@ -75,7 +76,7 @@ export default function LoginPage() {
 
   const doPwdLogin = async (v: { account: string; password: string }) => {
     try {
-      afterAuth(await login(v.account, v.password), '欢迎');
+      afterAuth(await login(v.account, v.password, remember), '欢迎');
     } catch {
       // 错误提示已由 api/client 统一处理
     }
@@ -83,7 +84,7 @@ export default function LoginPage() {
 
   const doCodeLogin = async (v: { account: string; code: string }) => {
     try {
-      afterAuth(await loginByCode(v.account, v.code), '欢迎');
+      afterAuth(await loginByCode(v.account, v.code, remember), '欢迎');
     } catch {
       // 错误提示已由 api/client 统一处理
     }
@@ -205,6 +206,11 @@ export default function LoginPage() {
                             登 录
                           </Button>
                         </Form.Item>
+                        <Form.Item style={{ marginBottom: 12 }}>
+                          <Checkbox checked={remember} onChange={(e) => setRemember(e.target.checked)}>
+                            记住我（7 天内免登录）
+                          </Checkbox>
+                        </Form.Item>
                       </Form>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
                         <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setMode('forgot')}>
@@ -290,6 +296,11 @@ export default function LoginPage() {
                         <Button type="primary" htmlType="submit" block>
                           登 录
                         </Button>
+                      </Form.Item>
+                      <Form.Item style={{ marginBottom: 12 }}>
+                        <Checkbox checked={remember} onChange={(e) => setRemember(e.target.checked)}>
+                          记住我（7 天内免登录）
+                        </Checkbox>
                       </Form.Item>
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setMode('forgot')}>

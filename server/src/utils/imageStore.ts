@@ -74,17 +74,32 @@ export function normalizeImageList(list: string[] | undefined): string {
   return JSON.stringify(out);
 }
 
-/** 已存路径 → dataURL(AI 视觉模型需要);dataURL 原样返回 */
-export function toDataUrlForLlm(p: string): string | null {
+/**
+ * 已存路径 → dataURL(AI 视觉模型用);dataURL 原样返回。
+ * 服务端再压缩:最长边 1024px、JPEG q0.8——大图直传模型会超 token 限制且响应慢。
+ */
+export async function toDataUrlForLlm(p: string): Promise<string | null> {
   if (p.startsWith('data:image/')) return p;
   const m = p.match(STORED_PATH_RE);
   if (!m) return null;
   try {
     const buf = fs.readFileSync(path.join(uploadsDir, `${m[1]}.${m[2]}`));
-    return `data:${MIME_BY_EXT[m[2]] ?? 'image/jpeg'};base64,${buf.toString('base64')}`;
+    const compressed = await compressForLlm(buf);
+    return `data:image/jpeg;base64,${compressed.toString('base64')}`;
   } catch {
     return null;
   }
+}
+
+const MAX_LLM_EDGE = 1024;
+
+/** 服务端压缩(纯 JS,无原生依赖);已是小图则尽量保真仍转 JPEG 统一格式 */
+async function compressForLlm(buf: Buffer): Promise<Buffer> {
+  const { Jimp } = await import('jimp');
+  const img = await Jimp.read(buf);
+  const scale = Math.min(MAX_LLM_EDGE / img.width, MAX_LLM_EDGE / img.height, 1);
+  if (scale < 1) img.resize({ w: Math.max(1, Math.round(img.width * scale)), h: Math.max(1, Math.round(img.height * scale)) });
+  return img.getBuffer('image/jpeg', { quality: 80 });
 }
 
 /** 一次性迁移:把 reports 中残留的 dataURL 图片落盘换路径(幂等) */
