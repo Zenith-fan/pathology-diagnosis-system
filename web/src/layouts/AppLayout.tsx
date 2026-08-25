@@ -37,12 +37,19 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // 站内消息:30 秒轮询未读数
+  // 站内消息:8 秒轮询未读数;切回窗口时立即刷新(降低感知延迟)
   const pollNotices = () => fetchMessages().then(setNotices).catch(() => {});
   useEffect(() => {
     pollNotices();
-    const t = setInterval(pollNotices, 30_000);
-    return () => clearInterval(t);
+    const t = setInterval(pollNotices, 8_000);
+    const onFocus = () => pollNotices();
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
   }, []);
 
   const selectedKey =
