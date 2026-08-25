@@ -18,6 +18,8 @@ import caseExtrasRoutes from './routes/caseExtras';
 import messagesRoutes from './routes/messages';
 import { uploadsDir } from './utils/imageStore';
 import { config } from './config';
+import { db } from './db';
+import { VERSION } from './version';
 import pinoHttp from 'pino-http';
 import { logger } from './utils/logger';
 
@@ -47,6 +49,23 @@ app.use(
   }),
 );
 app.use(express.json({ limit: '8mb' })); // 报告图片以 dataURL 提交，两栏最多 12 张压缩图
+
+// 健康检查(免鉴权,容器探针/负载均衡用)
+app.get('/api/health', (_req, res) => {
+  let dbOk = false;
+  try {
+    db.prepare('SELECT 1').get();
+    dbOk = true;
+  } catch {
+    dbOk = false;
+  }
+  res.status(dbOk ? 200 : 503).json({
+    status: dbOk ? 'ok' : 'degraded',
+    db: dbOk ? 'ok' : 'error',
+    version: VERSION,
+    uptimeSec: Math.round(process.uptime()),
+  });
+});
 
 app.use('/api', authGuard);
 app.use('/api/auth', authRoutes);

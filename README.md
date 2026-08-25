@@ -26,6 +26,14 @@ npm run dev      # 同时启动后端(3001)与前端开发服务器(5173)
 npm --prefix server test    # vitest:状态机不变量 + 流转/权限核心逻辑(独立临时库)
 ```
 
+## Docker 部署（推荐）
+
+```bash
+docker compose up -d --build   # 一键构建并启动
+```
+
+访问 http://localhost:3001。数据持久化在宿主机 `server/data/`（数据库/上传图片/备份），升级重建容器不丢数据。健康检查 `GET /api/health`（db 状态/版本/运行时长）；容器自带 HEALTHCHECK 探针，SIGTERM 优雅退出（停收新请求→等在途完成→关库）。
+
 ## 生产模式（单端口 3001）
 
 ```bash
