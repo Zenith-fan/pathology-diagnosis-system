@@ -3,6 +3,7 @@ import { findTransition, canEditReport, type Action, type Status, type Role, SPE
 import { AppError } from '../middleware/error';
 import { fmtDateTime } from '../utils/datetime';
 import { normalizeImageList } from '../utils/imageStore';
+import { notifyStatusChange } from '../utils/notify';
 import type { CaseEventRow, CaseRow, ReportDetailRow, ReqUser, ReportRow } from '../types';
 
 export interface CaseListRow extends CaseRow {
@@ -188,6 +189,11 @@ export function createCase(input: CreateCaseInput, user: ReqUser): CaseDetail {
       );
     const caseId = Number(info.lastInsertRowid);
     db.prepare('INSERT INTO reports (case_id) VALUES (?)').run(caseId);
+    // 按标本数量预生成取材号行(蜡块号/切片号由技师取材时补填)
+    const insertSpec = db.prepare(
+      'INSERT INTO specimens (case_id, specimen_no, site, created_at) VALUES (?, ?, ?, ?)',
+    );
+    for (let i = 1; i <= input.specimenCount; i++) insertSpec.run(caseId, String(i), input.bodySite, now);
     insertEvent(caseId, 'register', null, '待取材', user, '');
     return caseId;
   });
@@ -230,6 +236,33 @@ export interface ReportInput {
   microImages?: string[];
 }
 
+/** 保存前把当前报告快照进历史版本(内容有实质变化才记) */
+function snapshotReportVersion(caseId: number, input: ReportInput, user: ReqUser): void {
+  const cur = db.prepare(
+    'SELECT gross_description, microscopic_description, diagnosis, remarks, diagnosis_category, gross_images, micro_images FROM reports WHERE case_id = ?',
+  ).get(caseId) as Record<string, unknown> | undefined;
+  if (!cur) return;
+  const next = {
+    gross_description: input.grossDescription ?? cur.gross_description,
+    microscopic_description: input.microscopicDescription ?? cur.microscopic_description,
+    diagnosis: input.diagnosis ?? cur.diagnosis,
+    remarks: input.remarks ?? cur.remarks,
+    diagnosis_category: input.diagnosisCategory ?? cur.diagnosis_category,
+    gross_images: input.grossImages !== undefined ? JSON.parse(normalizeImageList(input.grossImages)) : JSON.parse(cur.gross_images as string),
+    micro_images: input.microImages !== undefined ? JSON.parse(normalizeImageList(input.microImages)) : JSON.parse(cur.micro_images as string),
+  };
+  const changed =
+    (next.gross_description !== cur.gross_description) ||
+    (next.microscopic_description !== cur.microscopic_description) ||
+    (next.diagnosis !== cur.diagnosis) ||
+    (next.remarks !== cur.remarks) ||
+    (next.diagnosis_category !== cur.diagnosis_category);
+  if (!changed) return;
+  db.prepare('INSERT INTO report_versions (case_id, snapshot, operator_id, operator_name, created_at) VALUES (?, ?, ?, ?, ?)').run(
+    caseId, JSON.stringify(next), user.id, user.name, fmtDateTime(),
+  );
+}
+
 function applyReport(caseId: number, input: ReportInput): void {
   db.prepare(
     `UPDATE reports SET
@@ -260,6 +293,7 @@ export function saveReportDraft(caseId: number, input: ReportInput, user: ReqUse
   if (!canEditReport(row.status as Status, user.role as Role)) {
     throw new AppError(403, `当前状态（${row.status}）下您的角色无权编辑报告`);
   }
+  snapshotReportVersion(caseId, input, user);
   applyReport(caseId, input);
   insertEvent(caseId, 'report-save', row.status as Status, row.status as Status, user, '');
   return getCaseDetail(caseId);
@@ -311,8 +345,12 @@ export function transitionCase(
       ).run(user.id, user.name, now, now, caseId);
     }
 
+    if (report) snapshotReportVersion(caseId, report, user);
     db.prepare('UPDATE cases SET status = ?, updated_at = ? WHERE id = ?').run(rule.to, now, caseId);
     insertEvent(caseId, action, row.status as Status, rule.to, user, remark);
+    // 站内通知:流向下一状态的责任角色
+    const patientName = (db.prepare('SELECT p.name AS n FROM patients p JOIN cases c ON p.id = c.patient_id WHERE c.id = ?').get(caseId) as { n: string }).n;
+    notifyStatusChange(caseId, row.pathology_no, rule.to, patientName);
   });
   txn();
   return getCaseDetail(caseId);

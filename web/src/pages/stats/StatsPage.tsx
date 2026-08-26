@@ -1,4 +1,4 @@
-import { Card, Col, Row, Select, Space, Statistic, Typography } from 'antd';
+import { Button, Card, Col, Row, Select, Space, Statistic, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import dayjs from 'dayjs';
 import { fetchDashboard } from '../../api/cases';
@@ -226,6 +226,34 @@ export default function StatsPage() {
           <Space>
             <Text type="secondary">统计年度</Text>
             <Select value={year} options={yearOptions} onChange={setYear} style={{ width: 100 }} />
+            <Button
+              onClick={() => {
+                if (!data) return;
+                const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+                const lines: string[] = [];
+                lines.push(['月份', ...SPECIMEN_TYPES, '合计'].map(esc).join(','));
+                for (const row of data.monthly) {
+                  const total = SPECIMEN_TYPES.reduce((sum, t) => sum + Number(row[t] ?? 0), 0);
+                  lines.push([row.month, ...SPECIMEN_TYPES.map((t) => row[t] ?? 0), total].map(esc).join(','));
+                }
+                lines.push('', ['状态分布', '例数'].map(esc).join(','));
+                data.byStatus.forEach((r) => lines.push([r.name, r.value].map(esc).join(',')));
+                lines.push('', ['诊断分类', '例数'].map(esc).join(','));
+                data.byCategory.forEach((r) => lines.push([r.name, r.value].map(esc).join(',')));
+                const blob = new Blob([JSON.parse('"\ufeff"') + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `统计报表-${year}.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              导出 Excel
+            </Button>
+            <Button type="primary" onClick={() => window.print()}>
+              导出 PDF / 打印
+            </Button>
           </Space>
         }
       >

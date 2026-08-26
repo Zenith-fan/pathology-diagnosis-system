@@ -38,6 +38,11 @@ body {
   text-align: center !important;
 }
 
+/* 病例详情操作按钮:等宽对齐(!important 压过 antd 注入样式) */
+.act-btn-lg {
+  min-width: 88px !important;
+}
+
 .filter-bar .ant-form-item {
   margin-bottom: 8px;
   margin-right: 8px;

@@ -17,7 +17,7 @@ interface RegisterPayload {
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
-  login: (account: string, password: string, remember?: boolean) => Promise<User>;
+  login: (account: string, password: string, remember?: boolean) => Promise<import('../types').AuthUser>;
   loginByCode: (account: string, code: string, remember?: boolean) => Promise<User>;
   register: (payload: RegisterPayload) => Promise<User>;
   reload: () => Promise<User | null>;
