@@ -14,7 +14,7 @@ import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../stores/auth';
 import { MessageBridge } from '../components/MessageBridge';
-import { fetchMessages, markAllMessagesRead, markMessageRead } from '../api/messages';
+import { fetchMessages, markAllMessagesRead, markMessageRead, subscribeMessages } from '../api/messages';
 import { Badge, Empty, Typography } from 'antd';
 import { BellOutlined } from '@ant-design/icons';
 import AiAssistant from '../components/AiAssistant';
@@ -37,15 +37,17 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // 站内消息:8 秒轮询未读数;切回窗口时立即刷新(降低感知延迟)
-  const pollNotices = () => fetchMessages().then(setNotices).catch(() => {});
+  // 站内消息:SSE 实时推送为主(流转即达),30s 轮询+窗口聚焦作保底重连补偿
+  const pollNotices = () => fetchMessages().then((r) => setNotices({ list: r.list, unread: r.unread })).catch(() => {});
   useEffect(() => {
     pollNotices();
-    const t = setInterval(pollNotices, 8_000);
+    const unsub = subscribeMessages((r) => setNotices(r));
+    const t = setInterval(pollNotices, 30_000);
     const onFocus = () => pollNotices();
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onFocus);
     return () => {
+      unsub();
       clearInterval(t);
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onFocus);

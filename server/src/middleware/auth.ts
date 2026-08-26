@@ -20,7 +20,8 @@ export function authGuard(req: Request, res: Response, next: NextFunction): void
     return;
   }
   const header = req.headers.authorization ?? '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  // EventSource(SSE)无法自定义请求头,允许 ?token= 查询参数传递(仅此一处兼容)
+  const token = header.startsWith('Bearer ') ? header.slice(7) : (req.query.token as string) ?? '';
   const payload = token ? verifyToken(token) : null;
   if (payload == null) {
     res.status(401).json({ message: '未登录或会话已过期' });
