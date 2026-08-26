@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { db } from '../db';
 import { z } from 'zod';
 import type { ReqUser } from '../types';
-import { createCase, getCaseDetail, listCases, saveReportDraft, transitionCase, updateCase } from '../services/caseService';
+import { createCase, deleteCase, getCaseDetail, listCases, saveReportDraft, transitionCase, updateCase } from '../services/caseService';
 import { createCaseSchema, reportSchema, transitionSchema, updateCaseSchema } from '../utils/validate';
 
 const router = Router();
@@ -71,6 +71,14 @@ router.put('/:id/report', (req, res) => {
 router.post('/:id/transitions', (req, res) => {
   const input = transitionSchema.parse(req.body);
   res.json(transitionCase(idSchema.parse(req.params.id), input.action, input.remark, input.report, req.user as ReqUser));
+});
+
+/** 物理删除病例(仅管理员;级联清理关联数据与图片,操作记入服务端日志) */
+router.delete('/:id', (req, res) => {
+  const id = idSchema.parse(req.params.id);
+  const remark = z.string().trim().max(200).optional().default('').parse((req.body as { remark?: unknown } | undefined)?.remark);
+  deleteCase(id, req.user as ReqUser, remark);
+  res.json({ message: '病例已删除' });
 });
 
 export default router;

@@ -1,4 +1,4 @@
-import { get, post, put } from './client';
+import { del, get, post, put } from './client';
 import type { PageResult, Patient, PatientCaseItem } from '../types';
 
 export function fetchPatients(keyword: string, page = 1, pageSize = 20): Promise<PageResult<Patient>> {
@@ -26,4 +26,9 @@ export function createPatient(payload: PatientPayload): Promise<Patient> {
 
 export function updatePatient(id: number, payload: PatientPayload): Promise<Patient> {
   return put(`/patients/${id}`, payload);
+}
+
+/** 删除患者(仅管理员;有送检记录的患者后端会拒绝) */
+export function deletePatient(id: number): Promise<{ message: string }> {
+  return del(`/patients/${id}`);
 }

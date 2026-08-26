@@ -1,10 +1,11 @@
-import { Button, Card, Form, Input, InputNumber, Modal, Radio, Space, Table, Tag, Typography } from 'antd';
+import { Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Radio, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { createPatient, fetchPatient, fetchPatients, updatePatient } from '../../api/patients';
+import { Link, useNavigate } from 'react-router-dom';
+import { createPatient, deletePatient, fetchPatient, fetchPatients, updatePatient } from '../../api/patients';
 import StatusTag from '../../components/StatusTag';
 import { toast } from '../../components/MessageBridge';
+import { useAuth } from '../../stores/auth';
 import { AGE_UNITS, ageText } from '../../constants';
 import type { Patient, PatientCaseItem } from '../../types';
 
@@ -18,6 +19,8 @@ interface PatientFormValues {
 }
 
 export default function PatientListPage() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
   const [keyword, setKeyword] = useState('');
   const [list, setList] = useState<Patient[]>([]);
   const [total, setTotal] = useState(0);
@@ -73,6 +76,18 @@ export default function PatientListPage() {
       load();
     } catch {
       // 统一错误提示
+    }
+  };
+
+  const onDelete = async (p: Patient) => {
+    try {
+      await deletePatient(p.id);
+      toast().success(`患者 ${p.name} 已删除`);
+      // 当前页删空后回退一页,避免停留在空页
+      if (list.length === 1 && page > 1) setPage(page - 1);
+      else load();
+    } catch {
+      // 统一错误提示(有送检记录等场景由后端拒绝)
     }
   };
 
@@ -153,11 +168,32 @@ export default function PatientListPage() {
           { title: '最近送检', dataIndex: 'last_received_at', width: 170, render: (v) => v ?? '-' },
           {
             title: '操作',
-            width: 90,
+            width: 130,
             render: (_, row) => (
-              <Button type="link" size="small" style={{ padding: 0 }} onClick={() => openEdit(row)}>
-                编辑
-              </Button>
+              <Space size={12}>
+                <Button type="link" size="small" style={{ padding: 0 }} onClick={() => openEdit(row)}>
+                  编辑
+                </Button>
+                {user?.role === '管理员' &&
+                  ((row.case_count ?? 0) > 0 ? (
+                    <Tooltip title={`该患者有 ${row.case_count} 条送检记录不可删除，点击前往其病例列表，处理完病例后可回来删除`}>
+                      <Button
+                        type="link"
+                        size="small"
+                        style={{ padding: 0 }}
+                        onClick={() => navigate(`/cases?patientName=${encodeURIComponent(row.name)}`)}
+                      >
+                        删除
+                      </Button>
+                    </Tooltip>
+                  ) : (
+                    <Popconfirm title={`确认删除患者「${row.name}」？`} onConfirm={() => onDelete(row)} okText="删除" okButtonProps={{ danger: true }}>
+                      <Button type="link" size="small" danger style={{ padding: 0 }}>
+                        删除
+                      </Button>
+                    </Popconfirm>
+                  ))}
+              </Space>
             ),
           },
         ]}

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import './setup'; // 必须最先:设置临时 DATA_DIR
 import { db } from '../src/db';
 import { initDb } from '../src/db/init';
-import { createCase, transitionCase } from '../src/services/caseService';
+import { createCase, deleteCase, transitionCase } from '../src/services/caseService';
 import type { ReqUser } from '../src/types';
 
 /** 核心:transitionCase 的状态/角色/必填项校验(种子库上的端到端流转) */
@@ -121,5 +121,37 @@ describe('transitionCase 状态机与权限', () => {
     const actions = events.map((e) => e.action);
     expect(actions).toEqual(['register', 'sample', 'prepare', 'submit-diagnosis', 'approve', 'void']);
     expect(events.at(-1)).toMatchObject({ to_status: '已作废', operator_name: '管理员' });
+  });
+});
+
+describe('deleteCase 删除病例', () => {
+  it('非管理员被拒(技师/医师均无权)', () => {
+    const id = newCase();
+    expect(() => deleteCase(id, tech)).toThrowError(/仅管理员/);
+    expect(() => deleteCase(id, reviewer)).toThrowError(/仅管理员/);
+  });
+
+  it('管理员删除:病例与全部关联数据级联清空,患者档案保留', () => {
+    const id = newCase();
+    transitionCase(id, 'sample', '', undefined, tech);
+    const patientId = (db.prepare('SELECT patient_id FROM cases WHERE id = ?').get(id) as { patient_id: number }).patient_id;
+    // 关联数据应存在
+    expect(db.prepare('SELECT COUNT(*) AS n FROM reports WHERE case_id = ?').get(id)).toMatchObject({ n: 1 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM specimens WHERE case_id = ?').get(id)).toMatchObject({ n: 1 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM case_events WHERE case_id = ?').get(id)).toMatchObject({ n: 2 });
+
+    deleteCase(id, admin, '登记错误');
+
+    // 病例与关联数据全部清空
+    for (const t of ['cases', 'reports', 'case_events', 'specimens', 'ihc_results', 'report_versions']) {
+      expect(db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE ${t === 'cases' ? 'id' : 'case_id'} = ?`).get(id)).toMatchObject({ n: 0 });
+    }
+    expect(db.prepare('SELECT COUNT(*) AS n FROM messages WHERE case_id = ?').get(id)).toMatchObject({ n: 0 });
+    // 患者档案保留
+    expect(db.prepare('SELECT id FROM patients WHERE id = ?').get(patientId)).toBeDefined();
+  });
+
+  it('删除不存在的病例返回 404', () => {
+    expect(() => deleteCase(999999, admin)).toThrowError(/不存在/);
   });
 });

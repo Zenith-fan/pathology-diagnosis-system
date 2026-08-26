@@ -1,6 +1,8 @@
 import { db } from '../db';
 import { AppError } from '../middleware/error';
 import { fmtDateTime } from '../utils/datetime';
+import { logger } from '../utils/logger';
+import type { ReqUser } from '../types';
 
 export interface PatientRow {
   id: number;
@@ -90,4 +92,18 @@ export function suggestPatients(keyword: string, limit = 10): PatientRow[] {
        ORDER BY p.id DESC LIMIT ?`,
     )
     .all(kw, kw, limit) as PatientRow[];
+}
+
+/**
+ * 删除患者(仅管理员)。有送检记录的患者不可删除——病例属医疗记录,
+ * 不允许从患者侧级联清除(确需清理时先逐例删除病例,患者随之可删)。
+ */
+export function deletePatient(id: number, user: ReqUser): void {
+  if (user.role !== '管理员') throw new AppError(403, '删除患者仅管理员可操作');
+  const row = db.prepare('SELECT id, name FROM patients WHERE id = ?').get(id) as { id: number; name: string } | undefined;
+  if (!row) throw new AppError(404, '患者不存在');
+  const { n } = db.prepare('SELECT COUNT(*) AS n FROM cases WHERE patient_id = ?').get(id) as { n: number };
+  if (n > 0) throw new AppError(409, `该患者有 ${n} 条送检记录，不可删除；请先处理其病例`);
+  db.prepare('DELETE FROM patients WHERE id = ?').run(id);
+  logger.info({ patientId: id, name: row.name, by: user.username }, '患者已删除');
 }

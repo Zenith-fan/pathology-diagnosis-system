@@ -1,9 +1,12 @@
 import { db } from '../db';
+import fs from 'node:fs';
+import path from 'node:path';
 import { findTransition, canEditReport, type Action, type Status, type Role, SPECIMEN_TYPES } from '../domain/enums';
 import { AppError } from '../middleware/error';
 import { fmtDateTime } from '../utils/datetime';
-import { normalizeImageList } from '../utils/imageStore';
+import { normalizeImageList, uploadsDir, STORED_PATH_RE } from '../utils/imageStore';
 import { notifyStatusChange } from '../utils/notify';
+import { logger } from '../utils/logger';
 import type { CaseEventRow, CaseRow, ReportDetailRow, ReqUser, ReportRow } from '../types';
 
 export interface CaseListRow extends CaseRow {
@@ -361,6 +364,72 @@ export function listDepartments(): string[] {
   return (db.prepare('SELECT DISTINCT department FROM cases ORDER BY department').all() as Array<{ department: string }>).map(
     (r) => r.department,
   );
+}
+
+/**
+ * 物理删除病例(仅管理员,比作废更严格的高危操作)。
+ * 事务内级联清理:reports / case_events / specimens / ihc_results / report_versions /
+ * 引用该病例的站内信;患者档案保留(可能还有其他病例)。
+ * 报告与历史版本快照引用的图片文件在事务提交后从磁盘删除。
+ * 删除不可逆且无 case_events 痕迹,操作信息写入服务端日志(含可选原因)。
+ */
+export function deleteCase(id: number, user: ReqUser, remark = ''): void {
+  if (user.role !== '管理员') throw new AppError(403, '删除病例仅管理员可操作');
+  const collectImages = (json: unknown, files: string[]): void => {
+    if (typeof json !== 'string' || !json) return;
+    let list: unknown;
+    try {
+      list = JSON.parse(json);
+    } catch {
+      return;
+    }
+    if (!Array.isArray(list)) return;
+    for (const p of list) {
+      if (typeof p !== 'string') continue;
+      const m = p.match(STORED_PATH_RE);
+      if (m) files.push(`${m[1]}.${m[2]}`);
+    }
+  };
+  const txn = db.transaction((): { pathologyNo: string; files: string[] } => {
+    const row = db.prepare('SELECT * FROM cases WHERE id = ?').get(id) as CaseRow | undefined;
+    if (!row) throw new AppError(404, '病例不存在');
+    // 当前报告 + 历史版本快照中引用的图片文件(文件删除放事务外,失败不影响数据一致性)
+    const files: string[] = [];
+    const rep = db.prepare('SELECT gross_images, micro_images FROM reports WHERE case_id = ?').get(id) as
+      | { gross_images: string; micro_images: string }
+      | undefined;
+    if (rep) {
+      collectImages(rep.gross_images, files);
+      collectImages(rep.micro_images, files);
+    }
+    const versions = db
+      .prepare('SELECT snapshot FROM report_versions WHERE case_id = ?')
+      .all(id) as Array<{ snapshot: string }>;
+    for (const v of versions) {
+      try {
+        const snap = JSON.parse(v.snapshot) as { gross_images?: unknown; micro_images?: unknown };
+        collectImages(snap.gross_images, files);
+        collectImages(snap.micro_images, files);
+      } catch {
+        /* 跳过损坏的快照 */
+      }
+    }
+    for (const table of ['specimens', 'ihc_results', 'report_versions', 'case_events', 'reports']) {
+      db.prepare(`DELETE FROM ${table} WHERE case_id = ?`).run(id);
+    }
+    db.prepare('DELETE FROM messages WHERE case_id = ?').run(id);
+    db.prepare('DELETE FROM cases WHERE id = ?').run(id);
+    return { pathologyNo: row.pathology_no, files };
+  });
+  const { pathologyNo, files } = txn();
+  for (const f of new Set(files)) {
+    try {
+      fs.unlinkSync(path.join(uploadsDir, f));
+    } catch {
+      /* 文件已不存在则忽略 */
+    }
+  }
+  logger.info({ caseId: id, pathologyNo, by: user.username, remark }, '病例已物理删除');
 }
 
 export { SPECIMEN_TYPES };

@@ -1,9 +1,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { createPatient, getPatient, listPatients, suggestPatients, updatePatient } from '../services/patientService';
+import type { ReqUser } from '../types';
+import { createPatient, deletePatient, getPatient, listPatients, suggestPatients, updatePatient } from '../services/patientService';
 import { patientInputSchema } from '../utils/validate';
 
 const router = Router();
+
+const idSchema = z.coerce.number().int().positive();
 
 const pagingSchema = z.object({
   keyword: z.string().trim().optional().default(''),
@@ -32,12 +35,18 @@ router.post('/', (req, res) => {
 });
 
 router.get('/:id', (req, res) => {
-  res.json(getPatient(Number(req.params.id)));
+  res.json(getPatient(idSchema.parse(req.params.id)));
 });
 
 router.put('/:id', (req, res) => {
   const input = patientInputSchema.parse(req.body);
-  res.json(updatePatient(Number(req.params.id), input));
+  res.json(updatePatient(idSchema.parse(req.params.id), input));
+});
+
+/** 删除患者(仅管理员;有送检记录的患者拒绝删除) */
+router.delete('/:id', (req, res) => {
+  deletePatient(idSchema.parse(req.params.id), req.user as ReqUser);
+  res.json({ message: '患者已删除' });
 });
 
 export default router;

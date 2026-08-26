@@ -67,6 +67,11 @@ export function transition(
   return post(`/cases/${id}/transitions`, { action, ...options });
 }
 
+/** 物理删除病例(仅管理员);remark 为可选删除原因,服务端记日志 */
+export function deleteCase(id: number, remark?: string): Promise<{ message: string }> {
+  return del(`/cases/${id}`, remark ? { remark } : undefined);
+}
+
 export function fetchDashboard(year: number): Promise<import('../types').DashboardData> {
   return get(`/stats/dashboard?year=${year}`);
 }

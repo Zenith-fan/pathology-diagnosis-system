@@ -2,7 +2,7 @@ import { Alert, Button, Card, Checkbox, Descriptions, Input, Modal, Skeleton, Sp
 import { PrinterOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { fetchCaseDetail, saveReport, transition } from '../../api/cases';
+import { fetchCaseDetail, saveReport, transition, deleteCase } from '../../api/cases';
 import ReportForm, { type ReportFormValue } from '../../components/ReportForm';
 import CaseExtrasPanel from '../../components/CaseExtrasPanel';
 import ReportVersionsDrawer from '../../components/ReportVersionsDrawer';
@@ -37,6 +37,11 @@ export default function CaseDetailPage() {
   const [acting, setActing] = useState(false);
   const [remarkModal, setRemarkModal] = useState<{ action: 'reject' | 'void'; title: string } | null>(null);
   const [remark, setRemark] = useState('');
+  // 删除病例(仅管理员):输入病理号确认,防误触的高危二次校验
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteConfirmNo, setDeleteConfirmNo] = useState('');
+  const [deleteRemark, setDeleteRemark] = useState('');
+  const [deleting, setDeleting] = useState(false);
   // AI 诊断草稿追踪:填入时高亮警示;人工修改后自动解除;提交初诊必须勾选核实
   const [aiDiagText, setAiDiagText] = useState<string | null>(null);
   const [diagVerified, setDiagVerified] = useState(false);
@@ -201,6 +206,36 @@ export default function CaseDetailPage() {
       </Button>,
     );
   }
+  // 管理员可在任意状态物理删除病例(高危,弹窗要求输入病理号确认)
+  if (user.role === '管理员') {
+    actionButtons.push(
+      <Button
+        key="delete"
+        danger
+        className="act-btn-lg"
+        onClick={() => {
+          setDeleteConfirmNo('');
+          setDeleteRemark('');
+          setDeleteOpen(true);
+        }}
+      >
+        删除病例
+      </Button>,
+    );
+  }
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      await deleteCase(c.id, deleteRemark.trim() || undefined);
+      toast().success(`病例 ${c.pathology_no} 已删除`);
+      navigate('/cases');
+    } catch {
+      // 统一错误提示
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <div>
@@ -398,6 +433,36 @@ export default function CaseDetailPage() {
           {remarkModal?.action === 'reject' ? '退回后将回到"待初诊"，请填写退回原因（初检医师可见）：' : '作废后不可恢复，请填写作废原因：'}
         </div>
         <Input.TextArea rows={3} value={remark} onChange={(e) => setRemark(e.target.value)} maxLength={200} showCount />
+      </Modal>
+
+      <Modal
+        title={`删除病例 · ${c.pathology_no}`}
+        open={deleteOpen}
+        onOk={handleDelete}
+        onCancel={() => setDeleteOpen(false)}
+        okText="永久删除"
+        cancelText="取消"
+        okButtonProps={{ danger: true, disabled: deleteConfirmNo.trim() !== c.pathology_no, loading: deleting }}
+        destroyOnHidden
+      >
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="此操作不可恢复"
+          description="将永久删除该病例的报告、流转记录、标本/免疫组化数据、历史版本与全部报告图片；患者档案保留。请改用「作废」保留可追溯记录，仅在确需清除数据时使用删除。"
+        />
+        <div style={{ marginBottom: 8, color: '#888', fontSize: 12 }}>
+          请输入完整病理号 <Text code style={{ fontSize: 13 }}>{c.pathology_no}</Text> 以确认：
+        </div>
+        <Input
+          value={deleteConfirmNo}
+          onChange={(e) => setDeleteConfirmNo(e.target.value)}
+          placeholder={c.pathology_no}
+          style={{ marginBottom: 12 }}
+        />
+        <div style={{ marginBottom: 8, color: '#888', fontSize: 12 }}>删除原因（可选，将记入系统日志）：</div>
+        <Input.TextArea rows={2} value={deleteRemark} onChange={(e) => setDeleteRemark(e.target.value)} maxLength={200} showCount />
       </Modal>
     </div>
   );
