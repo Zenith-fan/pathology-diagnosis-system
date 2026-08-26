@@ -26,6 +26,8 @@ interface UserFull {
   password: string;
   name: string;
   role: string;
+  token_version: number;
+  must_change_pw: number;
   gender: string | null;
   bio: string;
   avatar: string | null;
@@ -47,7 +49,7 @@ interface MeRow {
   created_at: string;
 }
 
-const safeUser = (u: UserFull) => ({ id: u.id, username: u.username, name: u.name, role: u.role });
+const safeUser = (u: UserFull) => ({ id: u.id, username: u.username, name: u.name, role: u.role, mustChangePw: u.must_change_pw === 1 });
 const findUserByAccount = (account: string): UserFull | undefined =>
   db.prepare('SELECT * FROM users WHERE username = ? OR phone = ? OR email = ?').get(account, account, account) as
     | UserFull
@@ -78,7 +80,7 @@ router.post('/login', (req, res) => {
   if (verified !== user.password) {
     db.prepare('UPDATE users SET password = ? WHERE id = ?').run(verified, user.id);
   }
-  res.json({ token: signToken(user.id), user: safeUser(user) });
+  res.json({ token: signToken(user.id, user.token_version), user: safeUser(user) });
 });
 
 router.post('/register', (req, res) => {
@@ -103,8 +105,8 @@ router.post('/register', (req, res) => {
   const id = Number(info.lastInsertRowid);
   // 与登录响应同构：注册即登录
   res.status(201).json({
-    token: signToken(id),
-    user: { id, username: body.username, name: body.name, role: body.role },
+    token: signToken(id, 0),
+    user: { id, username: body.username, name: body.name, role: body.role, mustChangePw: false },
   });
 });
 
@@ -145,7 +147,7 @@ router.post('/login-by-code', (req, res) => {
     }
     throw e;
   }
-  res.json({ token: signToken(user.id), user: safeUser(user) });
+  res.json({ token: signToken(user.id, user.token_version), user: safeUser(user) });
 });
 
 /** 找回密码：验证码校验通过后重置 */
@@ -165,7 +167,7 @@ router.post('/forgot/reset', (req, res) => {
     }
     throw e;
   }
-  db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashPassword(body.newPassword), user.id);
+  db.prepare('UPDATE users SET password = ?, token_version = token_version + 1 WHERE id = ?').run(hashPassword(body.newPassword), user.id);
   res.json({ message: '密码已重置，请使用新密码登录' });
 });
 
@@ -232,7 +234,8 @@ router.put('/password', (req, res) => {
     res.status(400).json({ message: '原密码错误' });
     return;
   }
-  db.prepare('UPDATE users SET password = ? WHERE id = ?').run(hashPassword(body.newPassword), user.id);
+  db.prepare('UPDATE users SET password = ?, token_version = token_version + 1, must_change_pw = 0 WHERE id = ?')
+    .run(hashPassword(body.newPassword), user.id);
   res.json({ message: '密码已更新' });
 });
 

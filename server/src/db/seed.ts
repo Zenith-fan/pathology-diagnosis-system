@@ -326,10 +326,11 @@ function shift(base: string, days: number, hours: number, minutes = 0): string {
 export function seed(): void {
   const userCreatedAt = '2026-01-01 08:00:00';
   const insertUser = db.prepare(
-    'INSERT INTO users (username, password, name, role, created_at) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO users (username, password, name, role, must_change_pw, created_at) VALUES (?, ?, ?, ?, 1, ?)',
   );
   const ids = new Map<string, number>();
   USERS.forEach((u) => {
+    // 演示弱口令 123456:标记首登强制改密(must_change_pw=1,登录后弹改密框)
     const info = insertUser.run(u.username, hashPassword('123456'), u.name, u.role, userCreatedAt);
     ids.set(u.name, Number(info.lastInsertRowid));
   });
