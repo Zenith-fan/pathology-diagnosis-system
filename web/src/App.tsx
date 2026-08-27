@@ -14,6 +14,7 @@ const PrintPage = lazy(() => import('./pages/print/PrintPage'));
 const PatientListPage = lazy(() => import('./pages/patients/PatientListPage'));
 const StatsPage = lazy(() => import('./pages/stats/StatsPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
+const UsersPage = lazy(() => import('./pages/users/UsersPage'));
 
 /** 路由切换时的加载占位 */
 function RouteFallback() {
@@ -61,6 +62,7 @@ export default function App() {
           <Route path="/patients" element={<PatientListPage />} />
           <Route path="/stats" element={<StatsPage />} />
           <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/users" element={<UsersPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

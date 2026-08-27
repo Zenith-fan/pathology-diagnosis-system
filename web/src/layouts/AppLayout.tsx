@@ -9,6 +9,7 @@ import {
   LogoutOutlined,
   MenuUnfoldOutlined,
   MenuFoldOutlined,
+  AuditOutlined,
 } from '@ant-design/icons';
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -28,6 +29,7 @@ const MENU_ITEMS = [
   { key: '/voided', icon: <StopOutlined />, label: '作废病例' },
   { key: '/patients', icon: <TeamOutlined />, label: '患者管理' },
   { key: '/stats', icon: <BarChartOutlined />, label: '统计看板' },
+  { key: '/users', icon: <AuditOutlined />, label: '用户管理', adminOnly: true },
 ];
 
 export default function AppLayout() {
@@ -61,6 +63,8 @@ export default function AppLayout() {
           .filter((k) => k !== '/')
           .find((k) => location.pathname.startsWith(k)) ?? '/';
 
+  const visibleMenu = MENU_ITEMS.filter((m) => !('adminOnly' in m && m.adminOnly) || user?.role === '管理员');
+
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <MessageBridge />
@@ -85,7 +89,7 @@ export default function AppLayout() {
           theme="dark"
           mode="inline"
           selectedKeys={[selectedKey]}
-          items={MENU_ITEMS}
+          items={visibleMenu}
           onClick={({ key }) => navigate(key)}
         />
       </Sider>
@@ -113,7 +117,15 @@ export default function AppLayout() {
                   : notices.list.slice(0, 8).map((m) => ({
                       key: m.id,
                       label: (
-                        <div style={{ width: 300, opacity: m.is_read ? 0.55 : 1 }} onClick={() => { markMessageRead(m.id).then(pollNotices); if (m.case_id) navigate(`/cases/${m.case_id}`); }}>
+                        <div
+                          style={{ width: 300, opacity: m.is_read ? 0.55 : 1, cursor: m.link || m.case_id ? 'pointer' : 'default' }}
+                          onClick={() => {
+                            markMessageRead(m.id).then(pollNotices);
+                            // 优先通用跳转链接(如审核通知→用户管理),病例通知跳详情
+                            if (m.link) navigate(m.link);
+                            else if (m.case_id) navigate(`/cases/${m.case_id}`);
+                          }}
+                        >
                           <div style={{ fontWeight: m.is_read ? 400 : 600, fontSize: 13 }}>{m.title}</div>
                           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                             {m.content.slice(0, 40)}…

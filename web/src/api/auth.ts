@@ -24,6 +24,7 @@ export function resetPassword(account: string, code: string, newPassword: string
   return post('/auth/forgot/reset', { account, code, newPassword });
 }
 
+/** 注册:普通角色返回 token(即登录);管理员待审核时仅返回 message,需管理员审核后登录 */
 export function register(payload: {
   username: string;
   password: string;
@@ -31,7 +32,7 @@ export function register(payload: {
   role: Role;
   phone: string;
   email?: string;
-}): Promise<{ token: string; user: User }> {
+}): Promise<{ token: string; user: User } | { message: string }> {
   return post('/auth/register', payload);
 }
 

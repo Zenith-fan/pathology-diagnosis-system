@@ -1,13 +1,38 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { db } from '../db';
 import type { ReqUser } from '../types';
 import { fmtDateTime } from '../utils/datetime';
+import { adminDeleteUser, approveUser, rejectUser } from '../services/userService';
 
 const router = Router();
 
+const idSchema = z.coerce.number().int().positive();
+
+/** 用户列表(含审核状态;用户管理页与 meta 共用) */
 router.get('/', (_req, res) => {
-  const users = db.prepare('SELECT id, username, name, role FROM users ORDER BY id').all();
+  const users = db
+    .prepare('SELECT id, username, name, role, status, phone, email, created_at FROM users ORDER BY id')
+    .all();
   res.json({ list: users, total: users.length });
+});
+
+/** 管理员审核:通过待审的管理员注册(激活并可登录) */
+router.post('/:id/approve', (req, res) => {
+  approveUser(idSchema.parse(req.params.id), req.user as ReqUser);
+  res.json({ message: '已通过，该账号现在可以登录' });
+});
+
+/** 管理员审核:拒绝待审注册(删除该待审账号，可重新注册) */
+router.post('/:id/reject', (req, res) => {
+  rejectUser(idSchema.parse(req.params.id), req.user as ReqUser);
+  res.json({ message: '已拒绝并删除该待审账号' });
+});
+
+/** 管理员注销他人账号(物理删除;不能注销自己与内置 admin) */
+router.delete('/:id', (req, res) => {
+  adminDeleteUser(idSchema.parse(req.params.id), req.user as ReqUser);
+  res.json({ message: '账号已注销' });
 });
 
 /** 个人中心：当前用户最近操作 + 统计 */

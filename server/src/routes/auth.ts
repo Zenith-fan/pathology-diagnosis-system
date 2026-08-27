@@ -2,10 +2,11 @@ import { Router } from 'express';
 import { db } from '../db';
 import { hashPassword, verifyPassword } from '../utils/password';
 import { signToken } from '../utils/token';
-import { fmtDateTime } from '../utils/datetime';
 import { CodeError, sendCode, verifyCode } from '../utils/verifyCode';
 import { RateLimitError, checkLoginAllowed, recordFailure, recordSuccess } from '../utils/loginLimiter';
 import { AppError } from '../middleware/error';
+import { registerUser } from '../services/userService';
+import { notifyActiveAdmins } from '../utils/notify';
 import {
   changePasswordSchema,
   deleteMeSchema,
@@ -28,6 +29,7 @@ interface UserFull {
   role: string;
   token_version: number;
   must_change_pw: number;
+  status: string;
   gender: string | null;
   bio: string;
   avatar: string | null;
@@ -75,6 +77,11 @@ router.post('/login', (req, res) => {
     res.status(401).json({ message: '账号或密码错误' });
     return;
   }
+  // 管理员注册后等待审核的账号不可登录(不计入失败次数)
+  if (user.status === 'pending') {
+    res.status(403).json({ message: '账号正在等待管理员审核，审核通过后方可登录' });
+    return;
+  }
   recordSuccess(body.account, ip);
   // 旧散列透明升级入库
   if (verified !== user.password) {
@@ -85,24 +92,20 @@ router.post('/login', (req, res) => {
 
 router.post('/register', (req, res) => {
   const body = registerSchema.parse(req.body);
-  if (db.prepare('SELECT id FROM users WHERE username = ?').get(body.username)) {
-    res.status(409).json({ message: '工号已存在' });
+  // 普通角色注册即生效;注册管理员进入待审核状态,由现有管理员审核
+  const pending = body.role === '管理员';
+  const { id } = registerUser(
+    { username: body.username, password: body.password, name: body.name, role: body.role, phone: body.phone, email: body.email },
+    pending,
+  );
+  if (pending) {
+    notifyActiveAdmins(
+      '新的管理员注册待审核',
+      `${body.name}(${body.username}) 注册了管理员账号，请前往「用户管理」审核。`,
+    );
+    res.status(201).json({ message: '注册成功，请等待现有管理员审核，审核通过后即可登录' });
     return;
   }
-  if (db.prepare('SELECT id FROM users WHERE phone = ?').get(body.phone)) {
-    res.status(409).json({ message: '该手机号已被注册' });
-    return;
-  }
-  if (body.email && db.prepare('SELECT id FROM users WHERE email = ?').get(body.email)) {
-    res.status(409).json({ message: '该邮箱已被注册' });
-    return;
-  }
-  const info = db
-    .prepare(
-      'INSERT INTO users (username, password, name, role, phone, email, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    )
-    .run(body.username, hashPassword(body.password), body.name, body.role, body.phone, body.email ?? null, fmtDateTime());
-  const id = Number(info.lastInsertRowid);
   // 与登录响应同构：注册即登录
   res.status(201).json({
     token: signToken(id, 0),
@@ -136,6 +139,10 @@ router.post('/login-by-code', (req, res) => {
   const user = findUserByAccount(body.account);
   if (!user) {
     res.status(404).json({ message: '该手机号/邮箱未绑定任何账号' });
+    return;
+  }
+  if (user.status === 'pending') {
+    res.status(403).json({ message: '账号正在等待管理员审核，审核通过后方可登录' });
     return;
   }
   try {

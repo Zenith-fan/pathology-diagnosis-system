@@ -32,3 +32,23 @@ export function notifyStatusChange(caseId: number, pathologyNo: string, status: 
     emitNotice([u.id], { id: Number(info.lastInsertRowid) });
   }
 }
+
+/** 通用站内通知:落库并按 userId 实时推送(SSE);link 为点击通知的前端跳转目标(如 /users) */
+export function sendNotice(userIds: number[], title: string, content: string, link?: string): void {
+  const insert = db.prepare(
+    'INSERT INTO messages (user_id, title, content, case_id, link, is_read, created_at) VALUES (?, ?, ?, NULL, ?, 0, ?)',
+  );
+  const now = fmtDateTime();
+  for (const uid of userIds) {
+    const info = insert.run(uid, title, content, link ?? null, now);
+    emitNotice([uid], { id: Number(info.lastInsertRowid) });
+  }
+}
+
+/** 通知全部处于正常状态的管理员(用于管理员注册待审核提醒) */
+export function notifyActiveAdmins(title: string, content: string): void {
+  const admins = db
+    .prepare("SELECT id FROM users WHERE role = '管理员' AND status = 'active'")
+    .all() as Array<{ id: number }>;
+  sendNotice(admins.map((a) => a.id), title, content, '/users');
+}

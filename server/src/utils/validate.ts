@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ACTIONS, DIAGNOSIS_CATEGORIES, SELF_REGISTER_ROLES, SPECIMEN_TYPES, VISIT_TYPES, AGE_UNITS, GENDERS } from '../domain/enums';
+import { ACTIONS, DIAGNOSIS_CATEGORIES, ROLES, SPECIMEN_TYPES, VISIT_TYPES, AGE_UNITS, GENDERS } from '../domain/enums';
 
 // domain/enums.ts 补充：性别枚举（schema/表单共用）
 export const genderEnum = z.enum(GENDERS);
@@ -82,7 +82,7 @@ export const registerSchema = z.object({
     .regex(/^[A-Za-z0-9_]+$/, '工号仅限字母、数字、下划线'),
   password: passwordPolicy,
   name: z.string().trim().min(1, '请填写姓名').max(30),
-  role: z.enum(SELF_REGISTER_ROLES),
+  role: z.enum(ROLES, { errorMap: () => ({ message: '角色不合法' }) }),
   phone: z.string().trim().regex(PHONE_REGEX, '手机号格式不正确'),
   email: z.string().trim().regex(EMAIL_REGEX, '邮箱格式不正确').optional(),
 });

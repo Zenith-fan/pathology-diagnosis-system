@@ -5,6 +5,7 @@ export interface MessageRow {
   title: string;
   content: string;
   case_id: number | null;
+  link: string | null;
   is_read: number;
   created_at: string;
 }

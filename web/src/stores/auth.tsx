@@ -19,7 +19,7 @@ interface AuthContextValue {
   loading: boolean;
   login: (account: string, password: string, remember?: boolean) => Promise<import('../types').AuthUser>;
   loginByCode: (account: string, code: string, remember?: boolean) => Promise<User>;
-  register: (payload: RegisterPayload) => Promise<User>;
+  register: (payload: RegisterPayload) => Promise<User | null>;
   reload: () => Promise<User | null>;
   logout: () => void;
 }
@@ -59,6 +59,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback(async (payload: RegisterPayload) => {
     const r = await apiRegister(payload);
+    // 管理员注册进入待审核:无 token,返回 null 由调用方提示
+    if (!('token' in r)) return null;
     setToken(r.token);
     setUser(r.user);
     return r.user;

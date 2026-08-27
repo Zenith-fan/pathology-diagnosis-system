@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT,
   token_version INTEGER NOT NULL DEFAULT 0,
   must_change_pw INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('pending','active')),
   created_at TEXT NOT NULL
 );
 
@@ -139,6 +140,7 @@ CREATE TABLE IF NOT EXISTS messages (
   title TEXT NOT NULL,
   content TEXT NOT NULL DEFAULT '',
   case_id INTEGER,
+  link TEXT,
   is_read INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );

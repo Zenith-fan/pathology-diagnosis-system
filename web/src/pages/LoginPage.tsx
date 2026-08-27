@@ -98,17 +98,21 @@ export default function LoginPage() {
 
   const doRegister = async (v: RegisterFormValue) => {
     try {
-      afterAuth(
-        await register({
-          username: v.username,
-          password: v.password,
-          name: v.name,
-          role: v.role,
-          phone: v.phone,
-          email: v.email || undefined,
-        }),
-        '注册成功，欢迎',
-      );
+      const u = await register({
+        username: v.username,
+        password: v.password,
+        name: v.name,
+        role: v.role,
+        phone: v.phone,
+        email: v.email || undefined,
+      });
+      if (u) {
+        afterAuth(u, '注册成功，欢迎');
+      } else {
+        // 管理员注册:进入待审核,提示后回到登录页
+        toast().success('注册成功，请等待现有管理员审核，审核通过后即可登录');
+        setMode('login');
+      }
     } catch {
       // 错误提示已由 api/client 统一处理
     }
@@ -495,9 +499,24 @@ export default function LoginPage() {
               </Form.Item>
               <Form.Item name="role" rules={[{ required: true, message: '请选择角色' }]}>
                 <Select
-                  placeholder="选择角色（管理员账号由系统预置，不可自助注册）"
-                  options={SELF_REGISTER_ROLES.map((r) => ({ label: r, value: r }))}
+                  placeholder="选择角色（管理员注册需现有管理员审核）"
+                  options={[...SELF_REGISTER_ROLES, '管理员'].map((r) => ({
+                    label: r === '管理员' ? '管理员（注册后需审核）' : r,
+                    value: r,
+                  }))}
                 />
+              </Form.Item>
+              <Form.Item noStyle shouldUpdate={(prev, cur) => prev.role !== cur.role}>
+                {() =>
+                  registerForm.getFieldValue('role') === '管理员' ? (
+                    <Alert
+                      type="info"
+                      showIcon
+                      style={{ marginBottom: 16 }}
+                      message="管理员账号注册后需由现有管理员审核，审核通过前无法登录。"
+                    />
+                  ) : null
+                }
               </Form.Item>
               <Form.Item style={{ marginBottom: 12 }}>
                 <Button type="primary" htmlType="submit" block>

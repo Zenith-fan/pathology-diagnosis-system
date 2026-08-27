@@ -145,6 +145,28 @@ const MIGRATIONS: Migration[] = [
       // 演示弱口令账号标记首登强制改密(已有库不动,仅种子库/显式标记生效)
     },
   },
+  {
+    version: 7,
+    name: 'users.status(管理员注册审核:pending 待审 / active 正常)',
+    up: () => {
+      const cols = new Set(
+        (db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>).map((c) => c.name),
+      );
+      if (!cols.has('status')) {
+        db.exec("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('pending','active'))");
+      }
+    },
+  },
+  {
+    version: 8,
+    name: 'messages.link(站内通知通用跳转链接,如 /users 审核页)',
+    up: () => {
+      const cols = new Set(
+        (db.prepare('PRAGMA table_info(messages)').all() as Array<{ name: string }>).map((c) => c.name),
+      );
+      if (!cols.has('link')) db.exec('ALTER TABLE messages ADD COLUMN link TEXT');
+    },
+  },
 ];
 
 /** 启动时执行:应用所有 version > user_version 的迁移 */
