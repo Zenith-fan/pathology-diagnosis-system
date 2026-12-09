@@ -1,0 +1,1 @@
+"""Stable domain definitions shared by all adapters."""

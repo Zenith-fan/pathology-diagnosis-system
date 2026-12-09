@@ -1,0 +1,46 @@
+name: pathology-model-service
+
+services:
+  model-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pathology-model-service:0.1.0
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MODEL_SERVICE_PORT:-8000}:8000"
+    environment:
+      APP_ENV: ${APP_ENV:-dev}
+      SERVICE_NAME: pathology-model-service
+      SERVICE_VERSION: 0.1.0
+      MODEL_BACKEND: mock
+      MODEL_NAME: prism2-breakhis-binary
+      MODEL_VERSION: 0.1.0-mock
+      LABELSET_VERSION: breakhis-binary-v1
+      MODEL_SERVICE_API_KEY: ${MODEL_SERVICE_API_KEY:-dev-model-service-key-change-me}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10485760}
+      MAX_PIXELS: ${MAX_PIXELS:-20000000}
+      MIN_DIMENSION: ${MIN_DIMENSION:-32}
+      DOCS_ENABLED: ${DOCS_ENABLED:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - ./models:/app/models:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
