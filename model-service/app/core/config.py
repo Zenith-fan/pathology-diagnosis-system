@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     model_name: str = "prism2-breakhis-binary"
     model_version: str = "0.1.0-mock"
     labelset_version: str = "breakhis-binary-v1"
+    baseline_model_path: str = "models/baseline/best_model.pth"
+    baseline_device: Literal["cpu", "cuda"] = "cpu"
+    baseline_num_threads: int = Field(default=8, ge=1, le=128)
+    baseline_checkpoint_sha256: str = ""
     model_service_api_key: SecretStr = SecretStr(DEFAULT_DEV_API_KEY)
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     max_upload_bytes: int = Field(default=10_485_760, gt=0)

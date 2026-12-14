@@ -1,0 +1,51 @@
+name: pathology-model-service-baseline
+
+services:
+  model-service:
+    build:
+      context: .
+      dockerfile: Dockerfile.baseline
+    image: pathology-model-service:baseline-v2
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MODEL_SERVICE_PORT:-8001}:8000"
+    environment:
+      APP_ENV: ${APP_ENV:-dev}
+      SERVICE_NAME: pathology-model-service
+      SERVICE_VERSION: 0.1.0
+      MODEL_BACKEND: baseline
+      MODEL_NAME: resnet50-breakhis-baseline
+      MODEL_VERSION: v2
+      LABELSET_VERSION: breakhis-binary-v1
+      BASELINE_MODEL_PATH: /app/models/baseline/best_model.pth
+      BASELINE_DEVICE: ${BASELINE_DEVICE:-cpu}
+      BASELINE_NUM_THREADS: ${BASELINE_NUM_THREADS:-8}
+      BASELINE_CHECKPOINT_SHA256: ${BASELINE_CHECKPOINT_SHA256:-feaa9f18ff385cca3fab75cf97708a95fd78534253e3db2cbc600610b4480227}
+      MODEL_SERVICE_API_KEY: ${MODEL_SERVICE_API_KEY:-dev-model-service-key-change-me}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10485760}
+      MAX_PIXELS: ${MAX_PIXELS:-20000000}
+      MIN_DIMENSION: ${MIN_DIMENSION:-32}
+      DOCS_ENABLED: ${DOCS_ENABLED:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - ./models/baseline:/app/models/baseline:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
