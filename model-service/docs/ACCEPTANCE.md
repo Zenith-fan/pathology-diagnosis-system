@@ -2,6 +2,8 @@
 
 适用范围：`model-service/` 独立模型推理服务。验收目标包括目录边界、HTTP 契约、Mock 推理、错误处理、Swagger、自动化测试、Smoke Test、Docker 配置和容器安全设置。
 
+> Phase 3 的 BreakHis ResNet50 Baseline 验收请使用 [BASELINE_ACCEPTANCE.md](BASELINE_ACCEPTANCE.md)。本文保留 Phase 1-2 Mock 的完整验收记录。
+
 > 本文所有操作均为 Windows PowerShell。请在仓库根目录之外不要创建或删除文件；本阶段所有新增内容必须位于 `model-service/`。
 
 ## 0. 验收前准备

@@ -1,6 +1,6 @@
 # Model Service API Contract v1
 
-状态：Phase 2 Mock 已实现，作为后续真实模型接入的冻结契约。
+状态：Phase 2 契约冻结；Phase 3 已在同一 v1 契约下接入 BreakHis ResNet50 Baseline，Prism2 尚未接入。
 
 ## 1. 通用约定
 
@@ -16,7 +16,8 @@
 - 认证：`Authorization: Bearer <MODEL_SERVICE_API_KEY>`
 - `/healthz`、`/readyz` 不要求认证
 - `/api/v1/*` 要求认证
-- Mock 阶段同样要求认证，避免上线真实模型后修改业务调用代码
+- Mock 和 Baseline 阶段同样要求认证，避免上线真实模型后修改业务调用代码
+- 所有响应均包含 `X-Request-ID` 响应头；业务侧应记录该值，排障时一并提供
 
 ## 2. 接口总表
 
@@ -258,7 +259,16 @@ WWW-Authenticate: Bearer
 - 不处理 WSI、SVS、TIFF、DICOM；这些能力需要后续 `/api/v2`。
 - 默认同步单图推理，不提供后台任务队列。
 
-## 8. Mock 行为
+## 8. 后端可切换值
+
+`MODEL_BACKEND` 只切换服务内部 Adapter，不改变 URL、请求或响应字段：
+
+| 后端 | `model.name` | `model.version` | `model.backend` | 说明 |
+|---|---|---|---|---|
+| `mock` | `prism2-breakhis-binary` | `0.1.0-mock` | `mock` | 确定性联调结果，无医学意义 |
+| `baseline` | `resnet50-breakhis-baseline` | `v2` | `baseline` | BreakHis ResNet50 临时真实模型，不是 Prism2 |
+
+### Mock
 
 - 使用图片 SHA-256 生成确定性预测。
 - 同一图片重复请求得到相同 `prediction`。
@@ -267,11 +277,21 @@ WWW-Authenticate: Bearer
 - `backend` 固定为 `mock`。
 - 明确返回 Mock 警告，禁止用于诊断。
 
+### Baseline
+
+- `backend` 固定为 `baseline`，模型名固定为 `resnet50-breakhis-baseline`。
+- 输入按 `224 x 224` 和 ImageNet mean/std 预处理。
+- `benign` 为类别 0，`malignant` 为类别 1。
+- 输出统一执行 softmax；`benign=1-malignant`，保证两项概率之和为 1。
+- `warnings` 必须包含：`当前为Baseline模型（ResNet50），不是Prism2；结果不可用于诊断`。
+- checkpoint 缺失、哈希不匹配或结构不匹配时服务启动失败，不返回 Mock。
+
 ## 9. 兼容规则
 
 - `/api/v1` 确认后冻结字段名、类型、语义和错误码。
-- Mock 与真实模型必须通过同一套契约测试。
+- Mock、Baseline 与未来 Prism2 必须通过同一套契约测试。
 - `backend`、`model.version` 的字段值可以随后端切换变化，结构不变。
+- 业务代码不得把 `backend`、`model.name`、`model.version` 硬编码为 `mock` 或 `baseline`；应从响应读取并仅用于展示、审计或兼容判断。
 - 不兼容变更必须新增 `/api/v2`。
 - 生产环境不允许真实模型失败后静默返回 Mock。
 
