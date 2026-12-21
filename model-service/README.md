@@ -135,3 +135,11 @@ docker compose down
 - Prism2-survival 是生存分析基础模型，不是 BreakHis 良恶性直接分类器；真实适配必须在后续阶段验证并记录到模型卡。
 
 详细接口见 [docs/API_CONTRACT.md](docs/API_CONTRACT.md)，Mock/真实模型边界见 [docs/MODEL_ADAPTER.md](docs/MODEL_ADAPTER.md)，模型能力和限制见 [docs/MODEL_CARD.md](docs/MODEL_CARD.md)，逐步验收见 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)。
+## Training preparation
+
+Training preparation lives in `training/` and is intentionally separate from the
+lightweight inference image. See [docs/TRAINING.md](docs/TRAINING.md) for hardware
+requirements, environment checks, DataLoader smoke tests, and evaluation usage.
+
+The training configuration example is `configs/training.example.yaml`; heavyweight
+training dependencies are listed in `requirements-train.txt`.

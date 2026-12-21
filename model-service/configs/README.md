@@ -10,3 +10,9 @@
 - 不含密钥的部署配置样例
 
 后续加入 YAML/JSON 配置时，应说明“示例配置”与“生产配置”的区别；生产密钥仍通过环境变量或部署平台的 Secret 注入。
+## Training example
+
+`training.example.yaml` is a runnable pipeline configuration with deliberately
+unverified placeholders for Prism2 image size and normalization. It reads the
+external dataset path from `${BREAKHIS_DATA_ROOT}`. Review the authorized Prism2
+model code before treating those preprocessing values as final.

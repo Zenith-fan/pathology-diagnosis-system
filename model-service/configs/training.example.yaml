@@ -1,0 +1,74 @@
+# Example training configuration only.
+# This file is NOT a production configuration.
+# Replace any placeholder preprocessing values after the authorized Prism2
+# repository, model card, preprocessing code, and input resolution are reviewed.
+
+seed: 42
+
+data:
+  # The environment variable must point to the external dataset directory.
+  # Do not copy the 1.09 GB dataset into this repository.
+  root: "${BREAKHIS_DATA_ROOT}"
+
+  splits:
+    train: train
+    val: val
+    test: test
+
+  class_to_index:
+    benign: 0
+    malignant: 1
+
+  class_markers:
+    benign: "_B_"
+    malignant: "_M_"
+
+  # PLACEHOLDER: verify against the official Prism2 preprocessing requirements.
+  image_size: 224
+
+  batch_size:
+    train: 16
+    eval: 32
+
+  # Keep 0 on Windows to avoid DataLoader worker issues. Use 4+ on Linux GPU hosts.
+  num_workers: 0
+  pin_memory: false
+
+  class_balance:
+    enabled: true
+    strategy: weighted_sampler
+
+  augmentation:
+    enabled: true
+    horizontal_flip: true
+    vertical_flip: true
+    rotation_degrees: 15
+    color_jitter: 0.15
+
+  # PLACEHOLDER: ImageNet normalization is used only so the pipeline can be tested.
+  # Replace it with the normalization expected by the authorized Prism2 weights.
+  normalization:
+    mean: [0.485, 0.456, 0.406]
+    std: [0.229, 0.224, 0.225]
+
+  preprocessing_version: "breakhis-rgb-v1-placeholder"
+
+model:
+  base_model_id: "paige-ai/Prism2-survival"
+  local_dir: "models/Prism2-survival"
+  checkpoint: null
+  task: "breast_histology_binary"
+
+training:
+  epochs: 20
+  learning_rate: 0.0001
+  weight_decay: 0.01
+  mixed_precision: true
+  gradient_accumulation_steps: 1
+  gradient_clip_norm: 1.0
+  output_dir: "artifacts/prism2-breakhis"
+
+evaluation:
+  threshold: 0.5
+  bootstrap_samples: 2000
+  bootstrap_seed: 20261211
