@@ -25,6 +25,7 @@ import { changePassword, deleteMe, me as apiMe, updateMe } from '../api/auth';
 import { fetchMyActivities } from '../api/users';
 import { useAuth } from '../stores/auth';
 import { toast } from '../components/MessageBridge';
+import PageHero from '../components/PageHero';
 import { EVENT_COLOR, EVENT_LABEL, ROLE_COLOR } from '../constants';
 import { compressImage } from '../utils/image';
 import type { MeUser, MyActivities } from '../types';
@@ -161,7 +162,13 @@ export default function ProfilePage() {
   };
 
   return (
-    <Row gutter={12}>
+    <div>
+      <PageHero
+        eyebrow="PROFILE · 个人中心"
+        title="账号与偏好"
+        desc="维护个人资料、联系方式与登录密码；修改密码后其他设备上的会话将立即失效。"
+      />
+      <Row gutter={12}>
       <Col xs={24} md={6} lg={5}>
         <Card styles={{ body: { padding: 0 } }}>
           <div style={{ padding: '12px 16px', fontWeight: 600, borderBottom: '1px solid #f0f0f0' }}>
@@ -478,6 +485,7 @@ export default function ProfilePage() {
           </Card>
         )}
       </Col>
-    </Row>
+      </Row>
+    </div>
   );
 }

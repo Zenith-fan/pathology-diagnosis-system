@@ -414,7 +414,15 @@ export function deleteCase(id: number, user: ReqUser, remark = ''): void {
         /* 跳过损坏的快照 */
       }
     }
-    for (const table of ['specimens', 'ihc_results', 'report_versions', 'case_events', 'reports']) {
+    // AI 图像辅助诊断结果及其落盘图片一并清理
+    const aiImages = db
+      .prepare('SELECT image_path FROM ai_image_results WHERE case_id = ?')
+      .all(id) as Array<{ image_path: string }>;
+    for (const img of aiImages) {
+      const m = img.image_path.match(STORED_PATH_RE);
+      if (m) files.push(`${m[1]}.${m[2]}`);
+    }
+    for (const table of ['ai_image_results', 'specimens', 'ihc_results', 'report_versions', 'case_events', 'reports']) {
       db.prepare(`DELETE FROM ${table} WHERE case_id = ?`).run(id);
     }
     db.prepare('DELETE FROM messages WHERE case_id = ?').run(id);

@@ -1,7 +1,7 @@
 {
   "name": "pathology-server",
   "version": "1.0.0",
-  "description": "病理报告管理系统 - 后端 API",
+  "description": "PATHO VISION · 病理图像智能诊断系统 - 后端 API",
   "type": "module",
   "private": true,
   "scripts": {

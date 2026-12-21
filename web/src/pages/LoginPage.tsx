@@ -1,5 +1,5 @@
 import { Alert, Button, Card, Checkbox, Form, Input, Modal, Select, Space, Tabs, Typography } from 'antd';
-import { ExperimentOutlined, IdcardOutlined, LockOutlined, MobileOutlined, UserOutlined } from '@ant-design/icons';
+import { IdcardOutlined, LockOutlined, MobileOutlined, UserOutlined } from '@ant-design/icons';
 import { useEffect, useRef, useState } from 'react';
 import type { InputRef } from 'antd';
 import { useNavigate } from 'react-router-dom';
@@ -7,6 +7,7 @@ import { useAuth } from '../stores/auth';
 import { sendCode, resetPassword, changePassword } from '../api/auth';
 import { MessageBridge, toast } from '../components/MessageBridge';
 import { SELF_REGISTER_ROLES } from '../constants';
+import BrandMark from '../components/BrandMark';
 import type { Role } from '../types';
 
 const { Title, Text } = Typography;
@@ -164,16 +165,48 @@ export default function LoginPage() {
     );
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'linear-gradient(135deg, #1668dc 0%, #0d3d8f 100%)',
-      }}
-    >
+    <div className="login-page">
       <MessageBridge />
+      <aside className="login-aside">
+        <div className="brand" style={{ cursor: 'default' }}>
+          <BrandMark size={38} />
+          <span className="brand-text">
+            <span className="brand-name">PATHO VISION</span>
+            <span className="brand-sub">病理图像智能诊断</span>
+          </span>
+        </div>
+        <div>
+          <div className="eyebrow">PATHOLOGY · AI · WORKFLOW</div>
+          <h1 className="login-aside-title">
+            让每一张切片，
+            <br />
+            <em>都有 AI 的第二视角。</em>
+          </h1>
+          <p className="login-aside-desc">
+            病例建档、图像推理、医师复核与报告签发，在同一条工作流里完成。
+            模型给出概率，医师做出判断，每一步都有据可查。
+          </p>
+          <div className="login-aside-stats">
+            <div>
+              <b>双标签</b>
+              <span>良性 / 恶性概率</span>
+            </div>
+            <div>
+              <b>可追溯</b>
+              <span>复核意见留痕</span>
+            </div>
+            <div>
+              <b>全流程</b>
+              <span>建档到报告签发</span>
+            </div>
+          </div>
+        </div>
+        <div className="login-aside-image">
+          <img src="/demo/hist-breast-idc.png" alt="病理切片演示样本" />
+          <span className="caption">H&E · 病理切片演示样本 · 非真实病例</span>
+        </div>
+      </aside>
+      <main className="login-main">
       <Modal
         title="首次登录请修改密码"
         open={!!forceChange}
@@ -214,13 +247,13 @@ export default function LoginPage() {
           </Form.Item>
         </Form>
       </Modal>
-      <Card style={{ width: 420, boxShadow: '0 4px 24px rgba(0,0,0,0.25)' }} styles={{ body: { padding: 28 } }}>
+      <Card className="login-card" styles={{ body: { padding: 30 } }}>
         <Space direction="vertical" size={4} style={{ width: '100%', textAlign: 'center', marginBottom: 20 }}>
-          <ExperimentOutlined style={{ fontSize: 34, color: '#1668dc' }} />
+          <BrandMark size={42} />
           <Title level={4} style={{ margin: 0 }}>
-            病理报告管理系统
+            PATHO VISION
           </Title>
-          <Text type="secondary">××医院病理科</Text>
+          <Text type="secondary">病理图像智能诊断系统 · 演示环境</Text>
         </Space>
 
         {mode === 'login' && (
@@ -272,7 +305,7 @@ export default function LoginPage() {
                       </div>
 
                       <Text type="secondary" style={{ fontSize: 12 }}>
-                        演示账号（密码均为 123456），点击卡片快捷登录：
+                        演示账号（初始密码均为 123456，已改密的账号请手动输入新密码），点击卡片快捷登录：
                       </Text>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 8 }}>
                         {QUICK_ACCOUNTS.map((acc) => (
@@ -532,6 +565,7 @@ export default function LoginPage() {
           </>
         )}
       </Card>
+      </main>
     </div>
   );
 }

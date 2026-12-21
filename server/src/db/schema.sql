@@ -145,3 +145,40 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id, is_read);
+
+-- AI 图像辅助诊断结果(model-service /api/v1/inference 的入库留痕)
+CREATE TABLE IF NOT EXISTS ai_image_results (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  case_id INTEGER NOT NULL REFERENCES cases(id),
+  image_path TEXT NOT NULL,
+  image_content_type TEXT NOT NULL DEFAULT '',
+  image_size_bytes INTEGER NOT NULL DEFAULT 0,
+  image_width INTEGER,
+  image_height INTEGER,
+  image_sha256 TEXT NOT NULL DEFAULT '',
+  request_id TEXT NOT NULL,
+  inference_id TEXT NOT NULL UNIQUE,
+  model_name TEXT NOT NULL,
+  model_version TEXT NOT NULL,
+  model_backend TEXT NOT NULL,
+  task TEXT NOT NULL,
+  labelset_version TEXT NOT NULL,
+  primary_label TEXT NOT NULL CHECK (primary_label IN ('benign','malignant')),
+  primary_display TEXT NOT NULL,
+  category TEXT NOT NULL,
+  confidence REAL NOT NULL,
+  scores_json TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  warnings_json TEXT NOT NULL DEFAULT '[]',
+  disclaimer TEXT NOT NULL,
+  latency_ms INTEGER,
+  operator_id INTEGER NOT NULL,
+  operator_name TEXT NOT NULL,
+  review_status TEXT NOT NULL DEFAULT 'pending' CHECK (review_status IN ('pending','accepted','rejected')),
+  reviewed_by_id INTEGER,
+  reviewed_by_name TEXT NOT NULL DEFAULT '',
+  reviewed_at TEXT,
+  review_remark TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_image_case ON ai_image_results(case_id, created_at DESC);
