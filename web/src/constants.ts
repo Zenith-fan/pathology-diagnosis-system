@@ -32,10 +32,10 @@ export const CATEGORY_COLOR: Record<DiagnosisCategory, string> = {
 
 /** 标本类型 → 图表固定分类色（不随筛选重着色） */
 export const SPECIMEN_COLOR: Record<SpecimenType, string> = {
-  常规石蜡: '#2a78d6',
-  冰冻切片: '#eb6834',
-  细胞学: '#1baf7a',
-  免疫组化: '#eda100',
+  常规石蜡: '#2f7d5c',
+  冰冻切片: '#5aa88a',
+  细胞学: '#c9a227',
+  免疫组化: '#8fb573',
 };
 
 export const ACTION_LABEL: Record<Action, string> = {

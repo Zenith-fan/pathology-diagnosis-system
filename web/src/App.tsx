@@ -6,6 +6,8 @@ import AppLayout from './layouts/AppLayout';
 import LoginPage from './pages/LoginPage';
 
 // 路由级代码分割:各页面独立 chunk,首屏只加载当前路由
+const HomePage = lazy(() => import('./pages/HomePage'));
+const DiagnosisPage = lazy(() => import('./pages/DiagnosisPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const CaseListPage = lazy(() => import('./pages/cases/CaseListPage'));
 const CaseNewPage = lazy(() => import('./pages/cases/CaseNewPage'));
@@ -54,7 +56,9 @@ export default function App() {
             </RequireAuth>
           }
         >
-          <Route path="/" element={<DashboardPage />} />
+          <Route path="/" element={<HomePage />} />
+          <Route path="/diagnosis" element={<DiagnosisPage />} />
+          <Route path="/workbench" element={<DashboardPage />} />
           <Route path="/cases" element={<CaseListPage />} />
           <Route path="/voided" element={<CaseListPage voided />} />
           <Route path="/cases/new" element={<CaseNewPage />} />

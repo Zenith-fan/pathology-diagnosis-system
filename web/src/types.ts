@@ -62,6 +62,86 @@ export interface CaseDetail {
   events: CaseEvent[];
 }
 
+/* ---------------- AI 图像辅助诊断（model-service /api/v1 契约） ---------------- */
+
+export type AiImageReviewStatus = 'pending' | 'accepted' | 'rejected';
+
+export interface AiImageScore {
+  label: 'benign' | 'malignant';
+  display: string;
+  category: string;
+  probability: number;
+}
+
+export interface AiImageResult {
+  id: number;
+  case_id: number;
+  image_path: string;
+  image_content_type: string;
+  image_size_bytes: number;
+  image_width: number | null;
+  image_height: number | null;
+  image_sha256: string;
+  request_id: string;
+  inference_id: string;
+  model: {
+    name: string;
+    version: string;
+    backend: string;
+    task: string;
+    labelset_version: string;
+  };
+  primary_label: 'benign' | 'malignant';
+  primary_display: string;
+  category: string;
+  confidence: number;
+  scores: AiImageScore[];
+  summary: string;
+  warnings: string[];
+  disclaimer: string;
+  latency_ms: number | null;
+  operator_id: number;
+  operator_name: string;
+  review_status: AiImageReviewStatus;
+  reviewed_by_id: number | null;
+  reviewed_by_name: string;
+  reviewed_at: string | null;
+  review_remark: string;
+  created_at: string;
+}
+
+export interface AiImageStatus {
+  configured: boolean;
+  reachable: boolean;
+  ready: boolean;
+  backend: string | null;
+  reason: string | null;
+  model: {
+    name: string;
+    version: string;
+    backend: string;
+    status?: string;
+    task: string;
+    labelset_version: string;
+  } | null;
+  labels: Array<{ label: 'benign' | 'malignant'; display: string; category: string }>;
+  input: {
+    scope: string;
+    content_types: string[];
+    max_size_bytes: number;
+    max_pixels: number;
+    min_dimension: number;
+  } | null;
+  disclaimer: string | null;
+  checked_at: string;
+}
+
+/** 首页最近 AI 分析：附带病例号与患者姓名 */
+export interface RecentAiImageResult extends AiImageResult {
+  pathology_no: string;
+  patient_name: string;
+}
+
 export interface PatientCaseItem {
   id: number;
   pathology_no: string;

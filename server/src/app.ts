@@ -14,6 +14,7 @@ import patientsRoutes from './routes/patients';
 import casesRoutes from './routes/cases';
 import statsRoutes from './routes/stats';
 import aiRoutes from './routes/ai';
+import aiImageRoutes from './routes/aiImage';
 import caseExtrasRoutes from './routes/caseExtras';
 import messagesRoutes from './routes/messages';
 import { uploadsDir } from './utils/imageStore';
@@ -26,13 +27,30 @@ import { logger } from './utils/logger';
 initDb();
 
 const app = express();
+/** 访问日志用：隐藏 SSE 通过查询参数传递的登录 token */
+const redactUrl = (url: string | undefined): string =>
+  String(url ?? '').replace(/([?&]token=)[^&]*/i, '$1[REDACTED]');
+
 // 结构化访问日志:每请求分配 reqId(响应头 X-Request-Id),level/耗时/状态一体输出
 app.use(
   pinoHttp({
     logger,
     genReqId: () => crypto.randomUUID().slice(0, 8),
-    customSuccessMessage: (req, res) => `${req.method} ${req.url} ${res.statusCode}`,
-    customErrorMessage: (req, res, err) => `${req.method} ${req.url} ${res.statusCode}: ${err.message}`,
+    // 访问日志脱敏：不记录登录 token(Authorization 头)与 SSE 的 ?token= 查询参数
+    serializers: {
+      req(req) {
+        return {
+          id: req.id,
+          method: req.method,
+          url: redactUrl(req.url),
+          remoteAddress: req.remoteAddress,
+          remotePort: req.remotePort,
+        };
+      },
+    },
+    customSuccessMessage: (req, res) => `${req.method} ${redactUrl(req.url)} ${res.statusCode}`,
+    customErrorMessage: (req, res, err) =>
+      `${req.method} ${redactUrl(req.url)} ${res.statusCode}: ${err.message}`,
   }),
 );
 // 报告图片静态服务(随机文件名,置于 /api 鉴权守卫之前)——数据库仅存 /api/uploads/<名> 相对路径
@@ -75,6 +93,7 @@ app.use('/api/patients', patientsRoutes);
 app.use('/api/cases', casesRoutes);
 app.use('/api/stats', statsRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/ai-image', aiImageRoutes);
 app.use('/api/cases', caseExtrasRoutes);
 app.use('/api/messages', messagesRoutes);
 app.use('/api', apiNotFound);

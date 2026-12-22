@@ -29,7 +29,10 @@ def check_equal(response: httpx.Response, expected_status: int, label: str) -> N
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Smoke test for the pathology model service")
-    parser.add_argument("--base-url", default=os.getenv("MODEL_SERVICE_BASE_URL", "http://127.0.0.1:8000"))
+    parser.add_argument(
+        "--base-url",
+        default=os.getenv("MODEL_SERVICE_BASE_URL", "http://127.0.0.1:8000"),
+    )
     parser.add_argument(
         "--api-key",
         default=os.getenv("MODEL_SERVICE_API_KEY", "dev-model-service-key-change-me"),
@@ -47,7 +50,9 @@ def main() -> int:
 
             response = client.get("/readyz")
             check_equal(response, 200, "readyz")
-            assert response.json()["model_loaded"] is True
+            ready_body = response.json()
+            assert ready_body["model_loaded"] is True
+            expected_backend = ready_body["backend"]
 
             response = client.get("/api/v1/model-info")
             check_equal(response, 401, "model-info without auth")
@@ -56,6 +61,7 @@ def main() -> int:
             check_equal(response, 200, "model-info with auth")
             body = response.json()
             assert body["success"] is True
+            assert body["model"]["backend"] == expected_backend
             assert [label["label"] for label in body["labels"]] == ["benign", "malignant"]
 
             responses = []
@@ -70,10 +76,12 @@ def main() -> int:
                 body = response.json()
                 assert body["success"] is True
                 assert body["request_id"] == f"smoke-{index}"
-                assert body["model"]["backend"] == "mock"
+                assert body["model"]["backend"] == expected_backend
                 assert body["input"]["sha256"]
                 assert len(body["prediction"]["scores"]) == 2
-                assert abs(sum(item["probability"] for item in body["prediction"]["scores"]) - 1.0) < 1e-9
+                assert abs(
+                    sum(item["probability"] for item in body["prediction"]["scores"]) - 1.0
+                ) < 1e-9
                 assert body["prediction"]["primary_label"] == max(
                     body["prediction"]["scores"], key=lambda item: item["probability"]
                 )["label"]
@@ -82,6 +90,11 @@ def main() -> int:
 
             assert responses[0]["prediction"] == responses[1]["prediction"]
             assert responses[0]["inference_id"] != responses[1]["inference_id"]
+            warnings = responses[0]["explanation"]["warnings"]
+            if expected_backend == "mock":
+                assert "Mock模型" in warnings[0]
+            elif expected_backend == "baseline":
+                assert "不是Prism2" in warnings[0]
             print("[OK] deterministic prediction and unique inference_id")
 
             response = client.post(

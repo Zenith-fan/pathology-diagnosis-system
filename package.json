@@ -1,7 +1,7 @@
 {
   "name": "pathology-report-system",
   "version": "1.0.0",
-  "description": "病理报告管理系统 - Pathology Report Management System",
+  "description": "PATHO VISION · 病理图像智能诊断系统",
   "private": true,
   "scripts": {
     "setup": "npm install && npm --prefix server install && npm --prefix web install",
