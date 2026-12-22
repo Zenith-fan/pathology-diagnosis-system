@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { createCase } from '../../api/cases';
 import PatientPicker from '../../components/PatientPicker';
+import PageHero from '../../components/PageHero';
 import { toast } from '../../components/MessageBridge';
 import { fetchMeta } from '../../api/auth';
 import { SPECIMEN_TYPES, VISIT_TYPES } from '../../constants';
@@ -64,7 +65,13 @@ export default function CaseNewPage() {
   };
 
   return (
-    <Card
+    <div>
+      <PageHero
+        eyebrow="NEW CASE · 登记送检"
+        title="登记一例新标本"
+        desc="选择既有患者或新建患者，填写送检信息后生成唯一病理号，进入取材与制片流程。"
+      />
+      <Card
       title="登记送检"
       extra={
         <Button onClick={() => navigate('/cases')}>
@@ -133,6 +140,7 @@ export default function CaseNewPage() {
           <Button onClick={() => form.resetFields()}>重置</Button>
         </Space>
       </Form>
-    </Card>
+      </Card>
+    </div>
   );
 }

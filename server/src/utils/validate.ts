@@ -160,6 +160,23 @@ export const aiDiagnosisDraftSchema = z.object({
   images: z.array(imageRef).max(3).optional(),
 });
 
+/** AI 图像辅助诊断：单张 JPEG/PNG dataURL（前端压缩后上传） */
+const aiImageRef = z
+  .string()
+  .min(1, '请选择图片')
+  .max(700_000, '图片过大，请压缩后重试')
+  .regex(/^data:image\/(png|jpe?g);base64,[A-Za-z0-9+/=]+$/, '仅支持 JPEG / PNG 图像');
+
+export const aiImageInferenceSchema = z.object({
+  caseId: z.coerce.number().int().positive(),
+  image: aiImageRef,
+});
+
+export const aiImageReviewSchema = z.object({
+  status: z.enum(['accepted', 'rejected']),
+  remark: z.string().trim().max(200).optional().default(''),
+});
+
 export const deleteMeSchema = z.object({
   password: z.string().min(1, '请填写当前密码'),
 });

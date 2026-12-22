@@ -3,6 +3,7 @@ import { ReloadOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useState } from 'react';
 import { adminDeleteUser, approveUser, fetchUsers, rejectUser, type UserAdminRow } from '../../api/users';
 import { toast } from '../../components/MessageBridge';
+import PageHero from '../../components/PageHero';
 import { useAuth } from '../../stores/auth';
 import { ROLE_COLOR } from '../../constants';
 
@@ -73,7 +74,13 @@ export default function UsersPage() {
   };
 
   return (
-    <Card
+    <div>
+      <PageHero
+        eyebrow="TEAM · 用户与权限"
+        title="团队与账号"
+        desc="维护技师、初检医师、审核医师与管理员账号；管理员注册需现有管理员审核通过。"
+      />
+      <Card
       title={
         <Space size={12}>
           <span>用户管理</span>
@@ -172,6 +179,7 @@ export default function UsersPage() {
           },
         ]}
       />
-    </Card>
+      </Card>
+    </div>
   );
 }

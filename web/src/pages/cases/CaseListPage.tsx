@@ -6,6 +6,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Dayjs } from 'dayjs';
 import { exportCasesCsv, fetchCases, transition } from '../../api/cases';
 import StatusTag from '../../components/StatusTag';
+import PageHero from '../../components/PageHero';
 import { toast } from '../../components/MessageBridge';
 import { useAuth } from '../../stores/auth';
 import { ACTION_LABEL, SPECIMEN_TYPES, STATUSES, ageText, allowedActions } from '../../constants';
@@ -265,10 +266,21 @@ export default function CaseListPage({ voided = false }: { voided?: boolean }) {
   ];
 
   return (
-    <Card
+    <div>
+      <PageHero
+        eyebrow={voided ? 'ARCHIVE · 作废归档' : 'CASES · 病例档案'}
+        title={voided ? '作废病例归档' : '病理档案库'}
+        desc={
+          voided
+            ? '已作废的病例在此归档，不占用主列表；作废原因与操作人保留完整追溯。'
+            : '从登记、取材、制片到初诊与签发，每一例标本的流转状态与报告进度都在这里。'
+        }
+        extra={<Tag className="dense-tag">共 {total} 例</Tag>}
+      />
+      <Card
       title={
         <Space size={12}>
-          <span>{voided ? '作废病例' : '标本管理'}</span>
+          <span>{voided ? '作废归档' : '全部病例'}</span>
           {voided && (
             <span style={{ fontSize: 12, fontWeight: 400, color: '#999' }}>
               已作废的病例在此归档，不占用主列表
@@ -382,6 +394,7 @@ export default function CaseListPage({ voided = false }: { voided?: boolean }) {
         </div>
         <Input.TextArea rows={3} value={voidRemark} onChange={(e) => setVoidRemark(e.target.value)} placeholder="如：标本与申请单信息不符，临床撤回" maxLength={200} showCount />
       </Modal>
-    </Card>
+      </Card>
+    </div>
   );
 }

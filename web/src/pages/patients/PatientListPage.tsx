@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { createPatient, deletePatient, fetchPatient, fetchPatients, updatePatient } from '../../api/patients';
 import StatusTag from '../../components/StatusTag';
+import PageHero from '../../components/PageHero';
 import { toast } from '../../components/MessageBridge';
 import { useAuth } from '../../stores/auth';
 import { AGE_UNITS, ageText } from '../../constants';
@@ -92,7 +93,13 @@ export default function PatientListPage() {
   };
 
   return (
-    <Card
+    <div>
+      <PageHero
+        eyebrow="PATIENTS · 患者库"
+        title="患者与送检记录"
+        desc="按姓名或住院号检索患者，展开即可查看其全部送检记录与病理诊断。"
+      />
+      <Card
       title="患者管理"
       extra={
         <Space>
@@ -223,6 +230,7 @@ export default function PatientListPage() {
           </Space>
         </Form>
       </Modal>
-    </Card>
+      </Card>
+    </div>
   );
 }

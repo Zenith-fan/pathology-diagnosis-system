@@ -53,6 +53,17 @@ export function isValidStoredPath(p: string): boolean {
   return fs.existsSync(path.join(uploadsDir, m[1] + '.' + m[2]));
 }
 
+/** 删除已落盘图片（路径格式经校验；文件不存在或非法路径静默忽略） */
+export function deleteStoredFile(p: string): void {
+  const m = p.match(STORED_PATH_RE);
+  if (!m) return;
+  try {
+    fs.unlinkSync(path.join(uploadsDir, `${m[1]}.${m[2]}`));
+  } catch {
+    /* 文件已不存在则忽略 */
+  }
+}
+
 /**
  * 规整图片列表(保存入口):dataURL → 落盘换路径;合法已存路径 → 保留;其余 → 丢弃。
  */

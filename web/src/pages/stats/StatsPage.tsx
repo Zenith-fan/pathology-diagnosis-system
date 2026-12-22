@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import dayjs from 'dayjs';
 import { fetchDashboard } from '../../api/cases';
 import { useECharts } from '../../components/useECharts';
+import PageHero from '../../components/PageHero';
 import { DIAGNOSIS_CATEGORIES, SPECIMEN_COLOR, SPECIMEN_TYPES, STATUSES } from '../../constants';
 import type { DashboardData, NameValue } from '../../types';
 import type { EChartsCoreOption } from 'echarts/core';
@@ -11,13 +12,13 @@ const { Text } = Typography;
 
 /* 色板与图表规范见 dataviz 方法论：分类色固定映射（通过 validate_palette.js 校验），
    单系列图用单一 blue，恶性条用 critical 红强调并配直接标注（status 色不裸奔）。 */
-const BLUE = '#2a78d6';
-const CRITICAL = '#d03b3b';
-const GRID_LINE = '#e1e0d9';
-const AXIS_LABEL = '#898781';
-const INK = '#0b0b0b';
+const BLUE = '#2f7d5c';
+const CRITICAL = '#b54a3a';
+const GRID_LINE = '#e3efe5';
+const AXIS_LABEL = '#8ea596';
+const INK = '#153a2a';
 
-const baseGrid = { left: 70, right: 40, top: 16, bottom: 28, containLabel: true };
+const baseGrid = { left: 70, right: 64, top: 16, bottom: 28, containLabel: true };
 
 function monthLabel(m: string): string {
   return `${Number(m.slice(5, 7))}月`;
@@ -110,7 +111,7 @@ export default function StatsPage() {
       yAxis: {
         type: 'category',
         data: dataRows.map((r) => r.name).reverse(),
-        axisLabel: { color: '#52514e' },
+        axisLabel: { color: '#4d6b5b' },
         axisLine: { show: false },
         axisTick: { show: false },
       },
@@ -188,6 +189,11 @@ export default function StatsPage() {
 
   return (
     <div>
+      <PageHero
+        eyebrow="INSIGHTS · 数据洞察"
+        title="把工作量，看得更清楚。"
+        desc="按年度查看登记、签发、状态与诊断分类的分布，支持导出 Excel 或打印为 PDF。"
+      />
       <Row gutter={[12, 12]}>
         <Col xs={12} md={6}>
           <Card size="small">
@@ -221,7 +227,7 @@ export default function StatsPage() {
         size="small"
         style={{ marginTop: 12 }}
         styles={{ body: { paddingTop: 12 } }}
-        title="统计看板"
+        title="年度统计明细"
         extra={
           <Space>
             <Text type="secondary">统计年度</Text>

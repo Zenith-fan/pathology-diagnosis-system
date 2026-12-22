@@ -1,9 +1,10 @@
 import { Alert, Button, Card, Checkbox, Descriptions, Input, Modal, Skeleton, Space, Tag, Timeline, Typography, Popconfirm } from 'antd';
-import { PrinterOutlined } from '@ant-design/icons';
+import { ExperimentOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fetchCaseDetail, saveReport, transition, deleteCase } from '../../api/cases';
 import ReportForm, { type ReportFormValue } from '../../components/ReportForm';
+import AiImageDiagnosisPanel from '../../components/AiImageDiagnosisPanel';
 import CaseExtrasPanel from '../../components/CaseExtrasPanel';
 import ReportVersionsDrawer from '../../components/ReportVersionsDrawer';
 import PatientHistoryCard from '../../components/PatientHistoryCard';
@@ -239,6 +240,11 @@ export default function CaseDetailPage() {
 
   return (
     <div>
+      <div className="detail-crumb">
+        <Link to="/cases">病例档案</Link>
+        <span>/</span>
+        <span>{c.pathology_no}</span>
+      </div>
       <Card
         title={
           <Space size={12}>
@@ -251,6 +257,9 @@ export default function CaseDetailPage() {
         }
         extra={
           <Space>
+            <Button icon={<ExperimentOutlined />} onClick={() => navigate(`/diagnosis?caseId=${c.id}`)}>
+              AI 图像诊断
+            </Button>
             <Button onClick={() => setVersionsOpen(true)}>历史版本</Button>
             <Button
               onClick={() => {
@@ -355,6 +364,10 @@ export default function CaseDetailPage() {
           )}
         </div>
       </Card>
+
+      <div style={{ marginTop: 12 }}>
+        <AiImageDiagnosisPanel caseId={c.id} caseStatus={c.status} />
+      </div>
 
       <div style={{ marginTop: 12 }}>
         <CaseExtrasPanel caseId={c.id} editable={user.role === '技师' || user.role === '管理员'} showIhc={c.specimen_type === '免疫组化'} />

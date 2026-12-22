@@ -11,6 +11,14 @@ const envSchema = z.object({
   TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
   CORS_ORIGINS: z.string().trim().default('http://localhost:5173,http://127.0.0.1:5173'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  // AI 图像推理服务(model-service)连接配置;接口契约见 model-service/docs/API_CONTRACT.md
+  MODEL_SERVICE_BASE_URL: z
+    .string()
+    .trim()
+    .url('MODEL_SERVICE_BASE_URL 必须是合法 URL')
+    .default('http://127.0.0.1:8000'),
+  MODEL_SERVICE_API_KEY: z.string().trim().min(1).default('dev-model-service-key-change-me'),
+  MODEL_SERVICE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(30_000),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -25,4 +33,9 @@ export const config = {
   tokenTtlDays: parsed.data.TOKEN_TTL_DAYS,
   corsOrigins: parsed.data.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean),
   logLevel: parsed.data.LOG_LEVEL,
+  modelService: {
+    baseUrl: parsed.data.MODEL_SERVICE_BASE_URL.replace(/\/+$/, ''),
+    apiKey: parsed.data.MODEL_SERVICE_API_KEY,
+    timeoutMs: parsed.data.MODEL_SERVICE_TIMEOUT_MS,
+  },
 } as const;

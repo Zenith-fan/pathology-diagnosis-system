@@ -18,10 +18,27 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <ConfigProvider
       locale={zhCN}
       theme={{
-        token: { fontSize: 13 },
+        token: {
+          colorPrimary: '#2f7d5c',
+          colorInfo: '#2f7d5c',
+          colorLink: '#2f7d5c',
+          colorText: '#153a2a',
+          colorTextSecondary: '#6b8577',
+          colorBorder: '#d9e8dc',
+          colorBorderSecondary: '#e5efe7',
+          colorBgContainer: 'rgba(255,255,255,0.78)',
+          colorBgLayout: 'transparent',
+          borderRadius: 12,
+          borderRadiusLG: 18,
+          fontSize: 13,
+          fontFamily:
+            "'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', -apple-system, 'Segoe UI', sans-serif",
+          controlHeight: 34,
+        },
         components: {
-          Table: { cellPaddingBlockSM: 4, cellPaddingInlineSM: 8 },
+          Table: { cellPaddingBlockSM: 5, cellPaddingInlineSM: 8, headerBg: 'rgba(232,243,234,0.78)' },
           Form: { itemMarginBottom: 12 },
+          Button: { fontWeight: 500 },
         },
       }}
     >
