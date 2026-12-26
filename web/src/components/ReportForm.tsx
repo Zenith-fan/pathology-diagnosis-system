@@ -1,4 +1,4 @@
-import { Button, Card, Checkbox, Form, Image, Input, Modal, Select, Space, Typography, Upload } from 'antd';
+import { Alert, Button, Card, Checkbox, Form, Image, Input, Modal, Select, Space, Typography, Upload } from 'antd';
 import { DeleteOutlined, EyeOutlined, PlusOutlined, RobotOutlined } from '@ant-design/icons';
 import { useRef, useState } from 'react';
 import DiagnosisCategoryTag from './DiagnosisCategoryTag';
@@ -6,6 +6,7 @@ import { toast } from './MessageBridge';
 import { DIAGNOSIS_CATEGORIES, REPORT_TEMPLATES, type ReportTemplate } from '../constants';
 import { compressImage } from '../utils/image';
 import { aiDiagnosisDraft, aiReportDraft } from '../api/ai';
+import { autoReportDraft } from '../api/cases';
 
 const { Text } = Typography;
 
@@ -135,6 +136,7 @@ export default function ReportForm({
   readOnly,
   caseId,
   onAiDiagnosisApplied,
+  onAutoDraftApplied,
 }: {
   value: ReportFormValue;
   onChange: (v: ReportFormValue) => void;
@@ -142,6 +144,8 @@ export default function ReportForm({
   caseId: number;
   /** 诊断草稿经 AI 填入时通知父组件(用于"AI 草稿,请核实"警示与提交确认) */
   onAiDiagnosisApplied?: (text: string) => void;
+  /** 一键完整草稿回填后通知父组件来源与诊断文本 */
+  onAutoDraftApplied?: (source: 'ai' | 'template', diagnosis: string) => void;
 }) {
   const set = (patch: Partial<ReportFormValue>) => onChange({ ...value, ...patch });
 
@@ -155,7 +159,56 @@ export default function ReportForm({
     remark?: string;
   } | null>(null);
   const [drafting, setDrafting] = useState(false);
+  const [autoDrafting, setAutoDrafting] = useState(false);
+  const [autoDraftNotice, setAutoDraftNotice] = useState('');
   const [tplOpen, setTplOpen] = useState(false);
+
+  const runAutoDraft = async () => {
+    setAutoDrafting(true);
+    try {
+      const result = await autoReportDraft(caseId);
+      onChange({
+        ...value,
+        grossDescription: result.grossDescription,
+        microscopicDescription: result.microscopicDescription,
+        diagnosis: result.diagnosis,
+        remarks: result.remarks,
+        diagnosisCategory: result.diagnosisCategory,
+      });
+      setAutoDraftNotice(
+        result.notice ??
+          (result.source === 'ai'
+            ? '已生成 AI 报告草稿，请逐项核实、修改后再保存或提交。'
+            : '已生成模板草稿，请按实际所见修改并核实。'),
+      );
+      onAutoDraftApplied?.(result.source, result.diagnosis);
+    } catch {
+      // 错误提示已由 api/client 统一处理
+    } finally {
+      setAutoDrafting(false);
+    }
+  };
+
+  const handleAutoDraft = () => {
+    const hasContent = [
+      value.grossDescription,
+      value.microscopicDescription,
+      value.diagnosis,
+      value.remarks,
+      value.diagnosisCategory ?? '',
+    ].some((text) => text.trim());
+    if (hasContent) {
+      Modal.confirm({
+        title: '当前报告已有内容',
+        content: '一键生成将覆盖肉眼所见、镜下所见、病理诊断、诊断分类和备注（不会改动报告图片），确认继续？',
+        okText: '覆盖并生成',
+        cancelText: '取消',
+        onOk: () => runAutoDraft(),
+      });
+    } else {
+      void runAutoDraft();
+    }
+  };
 
   const applyTemplate = (tpl: ReportTemplate) => {
     const doApply = () => {
@@ -276,6 +329,39 @@ export default function ReportForm({
 
   return (
     <Form layout="vertical" component="div">
+      {!readOnly && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            flexWrap: 'wrap',
+            marginBottom: 12,
+            padding: '10px 12px',
+            background: '#f6faff',
+            border: '1px solid #e6f0ff',
+            borderRadius: 6,
+          }}
+        >
+          <Button icon={<RobotOutlined />} loading={autoDrafting} onClick={handleAutoDraft}>
+            一键生成报告草稿
+          </Button>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            根据病例信息生成完整草稿；不会自动保存、签发或覆盖报告图片，请务必人工核实。
+          </Text>
+        </div>
+      )}
+      {autoDraftNotice && (
+        <Alert
+          type="warning"
+          showIcon
+          closable
+          onClose={() => setAutoDraftNotice('')}
+          message="报告草稿已填入"
+          description={autoDraftNotice}
+          style={{ marginBottom: 12 }}
+        />
+      )}
       <Form.Item
         label={
           <Space size={10}>

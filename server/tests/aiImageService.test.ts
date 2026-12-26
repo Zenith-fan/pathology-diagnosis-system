@@ -1,9 +1,10 @@
+import fs from 'node:fs';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import './setup'; // 必须最先:设置临时 DATA_DIR
 import { db } from '../src/db';
 import { initDb } from '../src/db/init';
 import { AppError } from '../src/middleware/error';
-import { createCase, deleteCase } from '../src/services/caseService';
+import { createCase, deleteCase, transitionCase } from '../src/services/caseService';
 import {
   getAiImageStatus,
   listAiImageResults,
@@ -11,7 +12,7 @@ import {
   reviewAiImageResult,
   runAiImageInference,
 } from '../src/services/aiImageService';
-import { isValidStoredPath } from '../src/utils/imageStore';
+import { isValidStoredPath, uploadsDir } from '../src/utils/imageStore';
 import type { ReqUser } from '../src/types';
 
 /**
@@ -53,7 +54,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function newCase(): number {
+function newCase(overrides: { bodySite?: string; specimenType?: string } = {}): number {
   const t = Date.now() % 100000;
   return createCase(
     {
@@ -62,8 +63,8 @@ function newCase(): number {
       visitNo: `AI${t}`,
       department: '乳腺外科',
       submittingDoctor: '测试医生',
-      specimenType: '常规石蜡',
-      bodySite: '乳腺',
+      specimenType: overrides.specimenType ?? '常规石蜡',
+      bodySite: overrides.bodySite ?? '乳腺',
       specimenCount: 1,
       clinicalDiagnosis: '乳腺肿块',
     },
@@ -78,7 +79,9 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function inferenceBody(overrides: { scores?: Array<Record<string, unknown>>; confidence?: number } = {}) {
+function inferenceBody(
+  overrides: { scores?: Array<Record<string, unknown>>; confidence?: number; task?: string; warnings?: string[] } = {},
+) {
   seq += 1;
   const scores = overrides.scores ?? [
     { label: 'benign', display: '良性', category: '良性', probability: 0.09 },
@@ -92,7 +95,7 @@ function inferenceBody(overrides: { scores?: Array<Record<string, unknown>>; con
       name: 'prism2-breakhis-binary',
       version: '0.1.0-mock',
       backend: 'mock',
-      task: 'breast_histology_binary',
+      task: overrides.task ?? 'breast_histology_binary',
       labelset_version: 'breakhis-binary-v1',
     },
     input: {
@@ -112,7 +115,7 @@ function inferenceBody(overrides: { scores?: Array<Record<string, unknown>>; con
     },
     explanation: {
       summary: 'Mock推理结果，仅用于接口与业务联调',
-      warnings: ['当前为Mock模型，结果不可用于诊断'],
+      warnings: overrides.warnings ?? ['当前为Mock模型，结果不可用于诊断'],
     },
     timing: {
       received_at: '2026-12-08T12:00:00.000Z',
@@ -163,6 +166,27 @@ describe('runAiImageInference', () => {
     expect(row.review_status).toBe('pending');
   });
 
+  it('清洗模型提示中的 Prism2 旧措辞，业务侧不再展示', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        inferenceBody({
+          warnings: ['当前为Baseline模型（ResNet50），不是Prism2；结果不可用于诊断'],
+        }),
+      ),
+    );
+    const caseId = newCase();
+
+    const r = await runAiImageInference(caseId, PNG_DATA_URL, firstDoc);
+
+    expect(r.warnings).toEqual(['当前为Baseline模型（ResNet50），结果不可用于诊断']);
+    expect(r.warnings.join(' ')).not.toMatch(/Prism2/i);
+
+    const row = db.prepare('SELECT warnings_json FROM ai_image_results WHERE id = ?').get(r.id) as {
+      warnings_json: string;
+    };
+    expect(JSON.parse(row.warnings_json)).toEqual(['当前为Baseline模型（ResNet50），结果不可用于诊断']);
+  });
+
   it('按接口契约携带 Bearer、multipart 字段与不透明 request_id', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(inferenceBody()));
     const caseId = newCase();
@@ -181,6 +205,43 @@ describe('runAiImageInference', () => {
     expect(file.type).toBe('image/png');
   });
 
+  it('非乳腺病例被拒且不调用模型服务', async () => {
+    const caseId = newCase({ bodySite: '结肠' });
+    await expectAppError(runAiImageInference(caseId, PNG_DATA_URL, firstDoc), 409, /仅适用于/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['细胞学', '免疫组化'])('乳腺病例但标本类型为%s时被拒且不调用模型服务', async (specimenType) => {
+    const caseId = newCase({ specimenType });
+    await expectAppError(runAiImageInference(caseId, PNG_DATA_URL, firstDoc), 409, /仅适用于/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('乳腺冰冻切片可通过适用范围校验', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(inferenceBody()));
+    const caseId = newCase({ specimenType: '冰冻切片' });
+    const r = await runAiImageInference(caseId, PNG_DATA_URL, firstDoc);
+    expect(r.case_id).toBe(caseId);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('模型返回任务类型不匹配时拒绝入库且不落盘图片', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(inferenceBody({ task: 'other_task' })));
+    const caseId = newCase();
+    const before = fs.existsSync(uploadsDir) ? fs.readdirSync(uploadsDir).length : 0;
+    await expectAppError(runAiImageInference(caseId, PNG_DATA_URL, firstDoc), 502, /任务类型/);
+    const after = fs.existsSync(uploadsDir) ? fs.readdirSync(uploadsDir).length : 0;
+    expect(after).toBe(before);
+    const n = db.prepare('SELECT COUNT(*) AS n FROM ai_image_results WHERE case_id = ?').get(caseId) as { n: number };
+    expect(n.n).toBe(0);
+  });
+
+  it('已作废病例被拒且不调用模型服务', async () => {
+    const caseId = newCase();
+    transitionCase(caseId, 'void', '作废测试', undefined, tech);
+    await expectAppError(runAiImageInference(caseId, PNG_DATA_URL, firstDoc), 409, /已作废/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
   it('非医师角色被拒且不调用模型服务', async () => {
     const caseId = newCase();
     await expectAppError(runAiImageInference(caseId, PNG_DATA_URL, tech), 403, /仅初检医师/);
@@ -333,6 +394,39 @@ describe('状态探测与病例删除', () => {
     expect(s.labels).toHaveLength(2);
   });
 
+  it('模型任务类型不匹配时状态不可用并返回 MODEL_TASK_MISMATCH', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ status: 'ready', backend: 'mock', model_loaded: true, reason: null }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          success: true,
+          service: { name: 'pathology-model-service', version: '0.1.0' },
+          model: {
+            name: 'prism2-breakhis-binary',
+            version: '0.1.0-mock',
+            backend: 'mock',
+            status: 'ready',
+            task: 'other_task',
+            labelset_version: 'breakhis-binary-v1',
+          },
+          labels: [
+            { label: 'benign', display: '良性', category: '良性' },
+            { label: 'malignant', display: '恶性', category: '恶性' },
+          ],
+          input: {
+            scope: 'single_image',
+            content_types: ['image/jpeg', 'image/png'],
+            max_size_bytes: 10485760,
+            max_pixels: 20000000,
+            min_dimension: 32,
+          },
+          disclaimer: 'AI结果仅供辅助，必须由病理医师复核。',
+        }),
+      );
+    const s = await getAiImageStatus();
+    expect(s.ready).toBe(false);
+    expect(s.reason).toBe('MODEL_TASK_MISMATCH');
+  });
   it('删除病例时级联清理 AI 结果及其图片文件', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(inferenceBody()));
     const caseId = newCase();

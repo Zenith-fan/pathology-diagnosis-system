@@ -60,7 +60,7 @@ export default function AppLayout() {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onFocus);
     };
-  }, []);
+  }, [user]);
 
   // AI 图像服务在线状态（失败静默降级，不阻塞导航）
   useEffect(() => {

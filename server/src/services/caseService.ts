@@ -422,7 +422,7 @@ export function deleteCase(id: number, user: ReqUser, remark = ''): void {
       const m = img.image_path.match(STORED_PATH_RE);
       if (m) files.push(`${m[1]}.${m[2]}`);
     }
-    for (const table of ['ai_image_results', 'specimens', 'ihc_results', 'report_versions', 'case_events', 'reports']) {
+    for (const table of ['report_deliveries', 'ai_image_results', 'specimens', 'ihc_results', 'report_versions', 'case_events', 'reports']) {
       db.prepare(`DELETE FROM ${table} WHERE case_id = ?`).run(id);
     }
     db.prepare('DELETE FROM messages WHERE case_id = ?').run(id);

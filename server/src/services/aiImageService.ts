@@ -4,6 +4,7 @@ import { config } from '../config';
 import { AppError } from '../middleware/error';
 import type { ReqUser } from '../types';
 import { fmtDateTime } from '../utils/datetime';
+import { AI_IMAGE_MODEL_SCOPE, AI_IMAGE_MODEL_TASK, isBreastHistologyCase } from '../domain/enums';
 import { deleteStoredFile, saveDataUrl } from '../utils/imageStore';
 import { logger } from '../utils/logger';
 import {
@@ -23,6 +24,25 @@ import {
 const AI_IMAGE_ROLES: ReadonlySet<string> = new Set(['初检医师', '审核医师', '管理员']);
 
 export const AI_IMAGE_DISCLAIMER = 'AI结果仅供辅助，必须由病理医师复核。';
+
+/** 业务侧不再展示 Prism2 相关措辞；兼容清洗模型服务和历史记录中的旧提示。 */
+const LEGACY_BASELINE_WARNING = '当前为Baseline模型（ResNet50），不是Prism2；结果不可用于诊断';
+const BASELINE_WARNING = '当前为Baseline模型（ResNet50），结果不可用于诊断';
+
+function normalizeAiWarning(warning: unknown): string {
+  if (typeof warning !== 'string') return '';
+  return warning
+    .replace(LEGACY_BASELINE_WARNING, BASELINE_WARNING)
+    .replace(/，?不是Prism2；?/g, '；')
+    .replace(/Prism2/g, '该模型')
+    .replace(/；{2,}/g, '；')
+    .trim();
+}
+
+function normalizeAiWarnings(warnings: unknown): string[] {
+  if (!Array.isArray(warnings)) return [];
+  return warnings.map(normalizeAiWarning).filter(Boolean);
+}
 
 export type AiImageReviewStatus = 'pending' | 'accepted' | 'rejected';
 
@@ -183,7 +203,7 @@ function rowToDto(row: AiImageRow): AiImageResultDto {
     confidence: row.confidence,
     scores: parseArray<InferenceScore>(row.scores_json),
     summary: row.summary,
-    warnings: parseArray<string>(row.warnings_json),
+    warnings: normalizeAiWarnings(parseArray<string>(row.warnings_json)),
     disclaimer: row.disclaimer,
     latency_ms: row.latency_ms,
     operator_id: row.operator_id,
@@ -205,20 +225,27 @@ export async function getAiImageStatus(): Promise<AiImageStatusDto> {
   const readyVal = readiness.status === 'fulfilled' ? readiness.value : null;
   const infoVal = info.status === 'fulfilled' ? info.value : null;
   const infoErr = info.status === 'rejected' ? info.reason : null;
-  const reason =
-    readyVal?.reason ??
-    (infoErr instanceof ModelServiceError
-      ? infoErr.code
-      : infoErr
-        ? 'INTERNAL_ERROR'
-        : readyVal?.status === 'not_ready'
-          ? 'MODEL_LOADING'
-          : null);
+  const taskMismatch = Boolean(infoVal && infoVal.model.task !== AI_IMAGE_MODEL_TASK);
+  const reason = taskMismatch
+    ? 'MODEL_TASK_MISMATCH'
+    : readyVal?.reason ??
+      (infoErr instanceof ModelServiceError
+        ? infoErr.code
+        : infoErr
+          ? 'INTERNAL_ERROR'
+          : readyVal?.status === 'not_ready'
+            ? 'MODEL_LOADING'
+            : null);
   return {
     configured: Boolean(config.modelService.baseUrl),
     reachable: readyVal != null || infoVal != null,
-    // 就绪探针通过且能取到模型信息（含鉴权）才允许推理
-    ready: Boolean(readyVal?.status === 'ready' && readyVal.model_loaded === true && infoVal),
+    // 就绪探针通过、模型信息可鉴权且任务类型匹配时才允许推理
+    ready: Boolean(
+      readyVal?.status === 'ready' &&
+        readyVal.model_loaded === true &&
+        infoVal &&
+        infoVal.model.task === AI_IMAGE_MODEL_TASK,
+    ),
     backend: readyVal?.backend ?? infoVal?.model.backend ?? null,
     reason,
     model: infoVal?.model ?? null,
@@ -263,11 +290,17 @@ export async function runAiImageInference(
   user: ReqUser,
 ): Promise<AiImageResultDto> {
   assertAiImageRole(user);
-  const caseRow = db.prepare('SELECT id, status FROM cases WHERE id = ?').get(caseId) as
-    | { id: number; status: string }
+  const caseRow = db.prepare('SELECT id, status, body_site, specimen_type FROM cases WHERE id = ?').get(caseId) as
+    | { id: number; status: string; body_site: string; specimen_type: string }
     | undefined;
   if (!caseRow) throw new AppError(404, '病例不存在');
   if (caseRow.status === '已作废') throw new AppError(409, '已作废病例不能执行 AI 图像辅助诊断');
+  if (!isBreastHistologyCase(caseRow.body_site, caseRow.specimen_type)) {
+    throw new AppError(
+      409,
+      `当前 AI 模型仅适用于${AI_IMAGE_MODEL_SCOPE}，该病例的取材部位或标本类型不在适用范围内`,
+    );
+  }
 
   const parsed = parseImageDataUrl(image);
   const requestId = `case-${caseId}-${randomUUID()}`;
@@ -277,6 +310,10 @@ export async function runAiImageInference(
     result = await runModelInference(parsed.buffer, parsed.mime, `patch.${parsed.extension}`, requestId);
   } catch (e) {
     throw mapModelServiceError(e);
+  }
+
+  if (result.model.task !== AI_IMAGE_MODEL_TASK) {
+    throw new AppError(502, '模型任务类型与当前适用范围不匹配，已拒绝入库');
   }
 
   let storedPath: string;
@@ -319,7 +356,7 @@ export async function runAiImageInference(
         result.prediction.confidence,
         JSON.stringify(result.prediction.scores),
         result.explanation?.summary ?? '',
-        JSON.stringify(result.explanation?.warnings ?? []),
+        JSON.stringify(normalizeAiWarnings(result.explanation?.warnings ?? [])),
         result.disclaimer,
         latency,
         user.id,

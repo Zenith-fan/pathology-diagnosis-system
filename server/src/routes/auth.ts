@@ -3,7 +3,7 @@ import { db } from '../db';
 import { hashPassword, verifyPassword } from '../utils/password';
 import { signToken } from '../utils/token';
 import { CodeError, sendCode, verifyCode } from '../utils/verifyCode';
-import { RateLimitError, checkLoginAllowed, recordFailure, recordSuccess } from '../utils/loginLimiter';
+import { RateLimitError, checkLoginAllowed, getRemainingAttempts, recordFailure, recordSuccess } from '../utils/loginLimiter';
 import { AppError } from '../middleware/error';
 import { registerUser } from '../services/userService';
 import { notifyActiveAdmins } from '../utils/notify';
@@ -73,8 +73,12 @@ router.post('/login', (req, res) => {
   const user = findUserByAccount(body.account);
   const verified = user ? verifyPassword(body.password, user.password) : null;
   if (!user || verified === null) {
+    // 先取剩余次数再记录本次失败,提示用户还剩几次机会,避免「突然被锁」
+    const left = getRemainingAttempts(body.account, ip) - 1;
     recordFailure(body.account, ip);
-    res.status(401).json({ message: '账号或密码错误' });
+    res.status(401).json({
+      message: left > 0 ? `账号或密码错误，还可尝试 ${left} 次，失败次数用尽将锁定 15 分钟` : '账号或密码错误，失败次数已达上限，该账号已锁定 15 分钟',
+    });
     return;
   }
   // 管理员注册后等待审核的账号不可登录(不计入失败次数)
@@ -230,7 +234,7 @@ router.put('/me', (req, res) => {
   res.json({ user: updated });
 });
 
-/** 修改密码：校验原密码；token 为 userId 级签名，改密后当前会话仍有效 */
+/** 修改密码：校验原密码；递增 token_version 吊销其他设备的旧 token，并返回新 token 让当前设备免于重新登录 */
 router.put('/password', (req, res) => {
   const body = changePasswordSchema.parse(req.body);
   const user = req.user as ReqUser;
@@ -241,9 +245,10 @@ router.put('/password', (req, res) => {
     res.status(400).json({ message: '原密码错误' });
     return;
   }
-  db.prepare('UPDATE users SET password = ?, token_version = token_version + 1, must_change_pw = 0 WHERE id = ?')
-    .run(hashPassword(body.newPassword), user.id);
-  res.json({ message: '密码已更新' });
+  const tokenVersion = (db.prepare('SELECT token_version FROM users WHERE id = ?').get(user.id) as { token_version: number }).token_version + 1;
+  db.prepare('UPDATE users SET password = ?, token_version = ?, must_change_pw = 0 WHERE id = ?')
+    .run(hashPassword(body.newPassword), tokenVersion, user.id);
+  res.json({ message: '密码已更新', token: signToken(user.id, tokenVersion) });
 });
 
 /**

@@ -107,3 +107,47 @@ export interface PageResult<T> {
   list: T[];
   total: number;
 }
+
+
+/* ---------------- AI 图像模型适用范围与报告发送 ---------------- */
+
+export const AI_IMAGE_MODEL_TASK = 'breast_histology_binary';
+export const AI_IMAGE_MODEL_SCOPE = '乳腺 H&E 良恶性二分类';
+
+/** 仅依据取材部位与标本类型判断是否属于当前 AI 模型适用范围。 */
+export function isBreastHistologyCase(bodySite: string, specimenType: string): boolean {
+  const site = String(bodySite ?? '').trim();
+  const type = String(specimenType ?? '').trim();
+  const isBreastSite = /乳腺|乳房|breast|(?:左|右|双|双侧)乳/i.test(site);
+  const isHistologyType = type === '常规石蜡' || type === '冰冻切片';
+  return isBreastSite && isHistologyType;
+}
+
+/** 站内报告投递状态：sent 已送达对方消息中心 / failed 发送失败 */
+export type ReportDeliveryStatus = 'sent' | 'failed';
+
+export interface ReportDelivery {
+  id: number;
+  case_id: number;
+  recipient: string;
+  /** 收件人用户 id（站内投递目标；历史邮件记录可能为空） */
+  recipient_user_id?: number | null;
+  subject: string;
+  message: string;
+  channel: string;
+  status: ReportDeliveryStatus;
+  error_message: string;
+  operator_id: number;
+  operator_name: string;
+  created_at: string;
+}
+
+export interface AutoReportDraftResult {
+  grossDescription: string;
+  microscopicDescription: string;
+  diagnosis: string;
+  remarks: string;
+  diagnosisCategory: DiagnosisCategory | null;
+  source: 'ai' | 'template';
+  notice?: string;
+}

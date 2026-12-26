@@ -11,34 +11,18 @@ import { fetchCases, fetchDashboard } from '../api/cases';
 import { listRecentAiImageResults } from '../api/aiImage';
 import { useECharts } from '../components/useECharts';
 import StatusTag from '../components/StatusTag';
-import { SPECIMEN_TYPES, STATUSES, ageText } from '../constants';
+import { AI_IMAGE_MODEL_SCOPE, SPECIMEN_TYPES, STATUSES, ageText } from '../constants';
 import type { CaseRow, DashboardData, RecentAiImageResult } from '../types';
 import type { EChartsCoreOption } from 'echarts/core';
 
 /** 首页演示样本（来自仓库内的程序生成 H&E 示意图，仅用于演示交互） */
-const SAMPLES = [
-  {
-    key: 'breast',
-    src: '/demo/hist-breast-idc.png',
-    label: '乳腺组织 · H&E',
-    en: 'BREAST',
-    note: '浸润性导管癌区域 · 演示样本',
-  },
-  {
-    key: 'colon',
-    src: '/demo/hist-colon-adenoma.png',
-    label: '结肠黏膜 · H&E',
-    en: 'COLON',
-    note: '管状腺瘤区域 · 演示样本',
-  },
-  {
-    key: 'thyroid',
-    src: '/demo/hist-thyroid-follicular.png',
-    label: '甲状腺组织 · H&E',
-    en: 'THYROID',
-    note: '滤泡性病变区域 · 演示样本',
-  },
-] as const;
+const SAMPLE = {
+  key: 'breast',
+  src: '/demo/hist-breast-idc.png',
+  label: '乳腺组织 · H&E',
+  en: 'BREAST',
+  note: '浸润性导管癌区域 · 演示样本',
+} as const;
 
 const SPECIMEN_EN: Record<string, string> = {
   常规石蜡: 'ROUTINE',
@@ -68,7 +52,6 @@ export default function HomePage() {
   const [recentCases, setRecentCases] = useState<CaseRow[]>([]);
   const [recentAi, setRecentAi] = useState<RecentAiImageResult[]>([]);
   const [loading, setLoading] = useState(true);
-  const [sampleIndex, setSampleIndex] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -92,7 +75,7 @@ export default function HomePage() {
     };
   }, []);
 
-  const sample = SAMPLES[sampleIndex];
+  const sample = SAMPLE;
   const overview = data?.overview;
   const pendingTotal = Object.values(overview?.pending ?? {}).reduce((sum, n) => sum + n, 0);
   const specimenTotal = data?.bySpecimenType.reduce((sum, r) => sum + r.value, 0) ?? 0;
@@ -297,6 +280,9 @@ export default function HomePage() {
                 </div>
               )}
             </div>
+            <div style={{ margin: '0 0 8px', color: 'var(--muted)', fontSize: 11 }}>
+              仅统计已签发报告的人工诊断分类，非 AI 模型输出
+            </div>
             <div className="legend-list">
               {(data?.byCategory ?? []).map((r) => (
                 <div className="legend-row" key={r.name}>
@@ -318,7 +304,7 @@ export default function HomePage() {
             <div className="eyebrow">02 · 智能诊断</div>
             <h2 className="section-title">同一张切片，多重洞察。</h2>
             <p className="section-sub">
-              选择一张演示样本，进入 AI 图像诊断工作台；上传真实病例图像后，模型会返回良恶性概率与完整模型信息。
+              以乳腺 H&E 演示样本为例，进入 AI 图像诊断工作台；上传真实病例图像后，模型会返回良恶性概率与完整模型信息。
             </p>
           </div>
           <Button type="primary" onClick={() => navigate('/diagnosis')}>
@@ -334,25 +320,12 @@ export default function HomePage() {
               <b>{sample.label}</b>
               <span>{sample.note}</span>
             </div>
-            <div className="sample-strip">
-              {SAMPLES.map((s, idx) => (
-                <button
-                  type="button"
-                  key={s.key}
-                  className={`sample-thumb${idx === sampleIndex ? ' active' : ''}`}
-                  onClick={() => setSampleIndex(idx)}
-                >
-                  <img src={s.src} alt="" />
-                  <span>{s.label}</span>
-                </button>
-              ))}
-            </div>
           </div>
 
           <div className="insight-panel">
             <div className="insight-status">
               <i className="model-dot" />
-              AI MODEL · 良恶性二分类
+              AI MODEL · {AI_IMAGE_MODEL_SCOPE}
             </div>
             <h3>把模型结果，放回切片语境。</h3>
             <ul className="cap-list">
@@ -389,7 +362,7 @@ export default function HomePage() {
               上传图像，开始分析
             </Button>
             <p className="fine-print">
-              AI 结果仅供辅助，必须由病理医师复核；演示样本为程序生成的 H&E 风格示意图，非真实病例。
+              AI 结果仅供辅助，必须由病理医师复核；模型仅适用于乳腺 H&E 常规石蜡/冰冻切片。演示样本为程序生成的 H&E 风格示意图，非真实病例。
             </p>
           </div>
         </div>

@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fetchCaseDetail, saveReport, transition, deleteCase } from '../../api/cases';
 import ReportForm, { type ReportFormValue } from '../../components/ReportForm';
 import AiImageDiagnosisPanel from '../../components/AiImageDiagnosisPanel';
+import ReportDeliveryPanel from '../../components/ReportDeliveryPanel';
 import CaseExtrasPanel from '../../components/CaseExtrasPanel';
 import ReportVersionsDrawer from '../../components/ReportVersionsDrawer';
 import PatientHistoryCard from '../../components/PatientHistoryCard';
@@ -85,11 +86,16 @@ export default function CaseDetailPage() {
     setDetail(next);
     setFormValue(reportToForm(next));
     setAiDiagText(null); // 服务端返回(保存/流转)后以人工确认内容为准
+    setDiagVerified(false);
   };
 
   const updateFormValue = (v: ReportFormValue) => {
+    const diagnosisChanged = v.diagnosis !== formValue.diagnosis;
     setFormValue(v);
-    if (aiDiagText != null && v.diagnosis !== aiDiagText) setAiDiagText(null); // 人工修改诊断 → 解除 AI 标记
+    if (diagnosisChanged) {
+      setDiagVerified(false);
+      if (aiDiagText != null && v.diagnosis !== aiDiagText) setAiDiagText(null); // 人工修改诊断 → 解除 AI 标记
+    }
   };
 
   const doAction = async (action: string, options: { remark?: string } = {}, withReport = false) => {
@@ -334,6 +340,10 @@ export default function CaseDetailPage() {
             setAiDiagText(text);
             setDiagVerified(false); // 新的 AI 草稿需重新核实
           }}
+          onAutoDraftApplied={(source, diagnosis) => {
+            setDiagVerified(false);
+            setAiDiagText(source === 'ai' ? diagnosis : null);
+          }}
         />
         <div style={{ marginTop: 12, borderTop: '1px solid #f0f0f0', paddingTop: 12 }}>
           {actionButtons.length > 0 ? (
@@ -366,7 +376,20 @@ export default function CaseDetailPage() {
       </Card>
 
       <div style={{ marginTop: 12 }}>
-        <AiImageDiagnosisPanel caseId={c.id} caseStatus={c.status} />
+        <ReportDeliveryPanel
+          caseId={c.id}
+          caseStatus={c.status}
+          reportIssuedAt={detail.report.issued_at}
+        />
+      </div>
+
+      <div style={{ marginTop: 12 }}>
+        <AiImageDiagnosisPanel
+          caseId={c.id}
+          caseStatus={c.status}
+          bodySite={c.body_site}
+          specimenType={c.specimen_type}
+        />
       </div>
 
       <div style={{ marginTop: 12 }}>
@@ -391,6 +414,7 @@ export default function CaseDetailPage() {
             diagnosisCategory: snapshot.diagnosis_category,
           });
           setAiDiagText(null);
+          setDiagVerified(false);
           toast().success('已回填历史版本内容,确认后请点击「保存草稿」生效');
         }}
       />

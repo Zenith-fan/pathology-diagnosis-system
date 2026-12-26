@@ -49,6 +49,12 @@ export function recordFailure(account: string, ip: string): void {
   store.set(k, a);
 }
 
+/** 剩余可尝试次数(用于前端提示,避免用户在不知情的情况下连续失败被锁) */
+export function getRemainingAttempts(account: string, ip: string): number {
+  const a = store.get(key(account, ip));
+  return Math.max(0, MAX_FAILURES - (a?.failures ?? 0));
+}
+
 /** 登录成功:清零该键 */
 export function recordSuccess(account: string, ip: string): void {
   store.delete(key(account, ip));

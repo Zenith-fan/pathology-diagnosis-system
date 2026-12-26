@@ -182,3 +182,22 @@ CREATE TABLE IF NOT EXISTS ai_image_results (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ai_image_case ON ai_image_results(case_id, created_at DESC);
+
+
+-- 报告站内投递记录（收件人在消息通知中查看，点击直达报告打印/PDF 页）
+CREATE TABLE IF NOT EXISTS report_deliveries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  case_id INTEGER NOT NULL REFERENCES cases(id),
+  recipient TEXT NOT NULL,
+  recipient_user_id INTEGER REFERENCES users(id),
+  subject TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL DEFAULT '',
+  channel TEXT NOT NULL DEFAULT 'inapp',
+  status TEXT NOT NULL CHECK (status IN ('sent','simulated','failed')),
+  error_message TEXT NOT NULL DEFAULT '',
+  operator_id INTEGER NOT NULL,
+  operator_name TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_report_deliveries_case
+  ON report_deliveries(case_id, created_at DESC);

@@ -34,13 +34,19 @@ export function notifyStatusChange(caseId: number, pathologyNo: string, status: 
 }
 
 /** 通用站内通知:落库并按 userId 实时推送(SSE);link 为点击通知的前端跳转目标(如 /users) */
-export function sendNotice(userIds: number[], title: string, content: string, link?: string): void {
+export function sendNotice(
+  userIds: number[],
+  title: string,
+  content: string,
+  link?: string,
+  caseId?: number,
+): void {
   const insert = db.prepare(
-    'INSERT INTO messages (user_id, title, content, case_id, link, is_read, created_at) VALUES (?, ?, ?, NULL, ?, 0, ?)',
+    'INSERT INTO messages (user_id, title, content, case_id, link, is_read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
   );
   const now = fmtDateTime();
-  for (const uid of userIds) {
-    const info = insert.run(uid, title, content, link ?? null, now);
+  for (const uid of new Set(userIds)) {
+    const info = insert.run(uid, title, content, caseId ?? null, link ?? null, now);
     emitNotice([uid], { id: Number(info.lastInsertRowid) });
   }
 }

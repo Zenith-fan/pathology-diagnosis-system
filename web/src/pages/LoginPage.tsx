@@ -5,6 +5,7 @@ import type { InputRef } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../stores/auth';
 import { sendCode, resetPassword, changePassword } from '../api/auth';
+import { replaceToken } from '../api/client';
 import { MessageBridge, toast } from '../components/MessageBridge';
 import { SELF_REGISTER_ROLES } from '../constants';
 import BrandMark from '../components/BrandMark';
@@ -69,6 +70,7 @@ export default function LoginPage() {
   const [forgotDemoCode, setForgotDemoCode] = useState('');
   const [sending, setSending] = useState(false);
   const [remember, setRemember] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [forceChange, setForceChange] = useState<{ old: string; fresh: string } | null>(null);
 
   const afterAuth = (user: { name: string; role: string; mustChangePw?: boolean }, prefix: string) => {
@@ -82,18 +84,26 @@ export default function LoginPage() {
   };
 
   const doPwdLogin = async (v: { account: string; password: string }) => {
+    if (submitting) return; // 防止连点/重复提交产生多次失败计数
+    setSubmitting(true);
     try {
       afterAuth(await login(v.account, v.password, remember), '欢迎');
     } catch {
-      // 错误提示已由 api/client 统一处理
+      // 错误提示已由 api/client 统一处理（账号或密码错误 / 失败次数过多）
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const doCodeLogin = async (v: { account: string; code: string }) => {
+    if (submitting) return;
+    setSubmitting(true);
     try {
       afterAuth(await loginByCode(v.account, v.code, remember), '欢迎');
     } catch {
       // 错误提示已由 api/client 统一处理
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -218,8 +228,10 @@ export default function LoginPage() {
         onOk={async () => {
           const fc = forceChange!;
           try {
-            await changePassword(fc.old, fc.fresh);
-            toast().success('密码已更新');
+            const r = await changePassword(fc.old, fc.fresh);
+            // 服务端改密后吊销了旧 token，必须换上新 token，否则进入系统会被 401 踢回登录页
+            if (r.token) replaceToken(r.token);
+            toast().success('密码已更新，正在进入系统');
             setForceChange(null);
             navigate('/', { replace: true });
           } catch {
@@ -285,7 +297,7 @@ export default function LoginPage() {
                           <Input.Password prefix={<LockOutlined />} placeholder="密码" ref={pwdRef} />
                         </Form.Item>
                         <Form.Item style={{ marginBottom: 12 }}>
-                          <Button type="primary" htmlType="submit" block>
+                          <Button type="primary" htmlType="submit" block loading={submitting}>
                             登 录
                           </Button>
                         </Form.Item>
@@ -376,7 +388,7 @@ export default function LoginPage() {
                         />
                       </Form.Item>
                       <Form.Item style={{ marginBottom: 12 }}>
-                        <Button type="primary" htmlType="submit" block>
+                        <Button type="primary" htmlType="submit" block loading={submitting}>
                           登 录
                         </Button>
                       </Form.Item>

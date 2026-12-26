@@ -1,5 +1,5 @@
 import { Button, Result, Skeleton, Space, Spin } from 'antd';
-import { ArrowLeftOutlined, PrinterOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, DownloadOutlined, PrinterOutlined } from '@ant-design/icons';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { fetchCaseDetail } from '../../api/cases';
@@ -50,10 +50,16 @@ export default function PrintPage() {
             >
               返回
             </Button>
-            <Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>
+            <Button icon={<PrinterOutlined />} onClick={() => window.print()}>
               打印
             </Button>
+            <Button type="primary" icon={<DownloadOutlined />} onClick={() => window.print()}>
+              导出 PDF
+            </Button>
           </Space>
+        </div>
+        <div className="no-print" style={{ maxWidth: 900, margin: '8px auto 12px', padding: '0 12px', fontSize: 12, color: '#666' }}>
+          导出 PDF：点击“导出 PDF”后，在浏览器打印对话框的“目标打印机”中选择“另存为 PDF”，再点击“保存”。
         </div>
 
         {c.status === '已作废' ? (
