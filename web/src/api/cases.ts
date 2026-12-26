@@ -1,5 +1,5 @@
 import { del, get, getToken, post, put } from './client';
-import type { CaseDetail, CaseRow, PageResult } from '../types';
+import type { AutoReportDraftResult, CaseDetail, CaseRow, PageResult, ReportDelivery } from '../types';
 
 export interface CaseQuery {
   pathologyNo?: string;
@@ -162,4 +162,22 @@ export async function exportCasesCsv(query: string): Promise<void> {
   a.download = `病例导出-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+
+/* ---------------- 报告自动草稿与发送 ---------------- */
+
+export function autoReportDraft(caseId: number): Promise<AutoReportDraftResult> {
+  return post(`/cases/${caseId}/report/auto-draft`);
+}
+
+export function fetchReportDeliveries(caseId: number): Promise<{ list: ReportDelivery[] }> {
+  return get(`/cases/${caseId}/report/deliveries`);
+}
+
+export function sendReportDelivery(
+  caseId: number,
+  payload: { recipientUserIds: number[]; message?: string },
+): Promise<{ list: ReportDelivery[] }> {
+  return post(`/cases/${caseId}/report/deliveries/send`, payload);
 }

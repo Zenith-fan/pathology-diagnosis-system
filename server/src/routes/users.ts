@@ -4,6 +4,7 @@ import { db } from '../db';
 import type { ReqUser } from '../types';
 import { fmtDateTime } from '../utils/datetime';
 import { adminDeleteUser, approveUser, rejectUser } from '../services/userService';
+import { listReportRecipients } from '../services/reportDeliveryService';
 
 const router = Router();
 
@@ -15,6 +16,11 @@ router.get('/', (_req, res) => {
     .prepare('SELECT id, username, name, role, status, phone, email, created_at FROM users ORDER BY id')
     .all();
   res.json({ list: users, total: users.length });
+});
+
+/** 在职用户通讯录（报告站内投递选择收件人用；所有登录用户可读） */
+router.get('/directory', (_req, res) => {
+  res.json(listReportRecipients());
 });
 
 /** 管理员审核:通过待审的管理员注册(激活并可登录) */

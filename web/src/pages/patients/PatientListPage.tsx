@@ -29,6 +29,8 @@ export default function PatientListPage() {
   const [pageSize, setPageSize] = useState(20);
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState<Record<number, PatientCaseItem[]>>({});
+  const [expandedLoading, setExpandedLoading] = useState<Record<number, boolean>>({});
+  const [expandedErrors, setExpandedErrors] = useState<Record<number, string>>({});
   const [modal, setModal] = useState<{ mode: 'create' | 'edit'; patient?: Patient } | null>(null);
   const [form] = Form.useForm<PatientFormValues>();
 
@@ -46,10 +48,24 @@ export default function PatientListPage() {
     load();
   }, [load]);
 
-  const onExpand = (expandedRowKeys: readonly React.Key[], row: Patient) => {
-    if (expandedRowKeys.includes(row.id) && !expanded[row.id]) {
-      fetchPatient(row.id).then((r) => setExpanded((prev) => ({ ...prev, [row.id]: r.cases })));
-    }
+  const loadPatientCases = useCallback((patientId: number) => {
+    setExpandedLoading((prev) => ({ ...prev, [patientId]: true }));
+    setExpandedErrors((prev) => {
+      const next = { ...prev };
+      delete next[patientId];
+      return next;
+    });
+    fetchPatient(patientId)
+      .then((r) => setExpanded((prev) => ({ ...prev, [patientId]: r.cases })))
+      .catch(() => setExpandedErrors((prev) => ({ ...prev, [patientId]: '送检记录加载失败' })))
+      .finally(() => setExpandedLoading((prev) => ({ ...prev, [patientId]: false })));
+  }, []);
+
+  // Ant Design 的 onExpand 每次只对应一行；不能从 expandedRowKeys 反查“第一行”，
+  // 否则同时展开多名患者时会把请求发到错误的患者上，真正展开的行会一直停在加载中。
+  const onExpand = (isExpanded: boolean, row: Patient) => {
+    if (!isExpanded || expanded[row.id] || expandedLoading[row.id]) return;
+    loadPatientCases(row.id);
   };
 
   const openCreate = () => {
@@ -140,10 +156,20 @@ export default function PatientListPage() {
           },
         }}
         expandable={{
-          onExpandedRowsChange: (keys) => onExpand(keys, list.find((r) => keys.includes(r.id)) as Patient),
+          onExpand,
           expandedRowRender: (row) => {
+            if (expandedErrors[row.id]) {
+              return (
+                <Space size={8}>
+                  <Text type="danger">{expandedErrors[row.id]}</Text>
+                  <Button type="link" size="small" style={{ padding: 0 }} onClick={() => loadPatientCases(row.id)}>
+                    重试
+                  </Button>
+                </Space>
+              );
+            }
             const cases = expanded[row.id];
-            if (!cases) return <Text type="secondary">加载中…</Text>;
+            if (!cases || expandedLoading[row.id]) return <Text type="secondary">加载中…</Text>;
             if (cases.length === 0) return <Text type="secondary">该患者暂无送检记录</Text>;
             return (
               <Table<PatientCaseItem>

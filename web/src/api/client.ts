@@ -16,6 +16,12 @@ export function setToken(token: string | null, remember = false): void {
   if (token) (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, token);
 }
 
+/** 改密后用服务端新签发的 token 原地替换旧 token，保持原存储位置(localStorage/sessionStorage) */
+export function replaceToken(token: string): void {
+  if (localStorage.getItem(TOKEN_KEY) != null) localStorage.setItem(TOKEN_KEY, token);
+  else sessionStorage.setItem(TOKEN_KEY, token);
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const token = getToken();
   const res = await fetch(`/api${path}`, {
@@ -26,7 +32,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 401) {
+  // 登录接口的 401 表示「账号或密码错误」，不是会话过期：
+  // 不能吞掉提示，否则用户以为卡住而连续点击，很快触发失败锁定。
+  if (res.status === 401 && !path.startsWith('/auth/login')) {
     setToken(null);
     if (window.location.pathname !== '/login') window.location.href = '/login';
     throw new Error('未登录或会话已过期');

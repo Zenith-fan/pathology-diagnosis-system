@@ -9,6 +9,9 @@ export {
   TRANSITIONS,
   allowedActions,
   canEditReport,
+  AI_IMAGE_MODEL_TASK,
+  AI_IMAGE_MODEL_SCOPE,
+  isBreastHistologyCase,
 } from '@shared/domain';
 
 import type { Action, DiagnosisCategory, Role, SpecimenType, Status } from '@shared/domain';

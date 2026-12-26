@@ -368,17 +368,20 @@ a {
 
 .scan-frame {
   position: relative;
+  height: 520px;
   border-radius: 28px;
   overflow: hidden;
-  min-height: 520px;
-  background: #0d241b;
+  /* 图片加载前也使用接近切片的底色，避免出现突兀的黑色空带 */
+  background: #c9a9a6;
   box-shadow: 0 30px 80px rgba(20, 60, 44, 0.26);
   isolation: isolate;
 }
 
 .scan-frame img {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: 520px;
+  height: 100%;
   object-fit: cover;
   display: block;
   opacity: 0.94;
@@ -818,14 +821,17 @@ a {
   position: relative;
   border-radius: var(--radius);
   overflow: hidden;
-  background: #0e241b;
+  /* 图片加载前也用接近切片的底色，避免出现突兀的深色空带 */
+  background: #c9a9a6;
   min-height: 470px;
   box-shadow: var(--shadow);
 }
 
 .sample-stage img {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: 470px;
+  height: 100%;
   object-fit: cover;
   display: block;
   opacity: 0.96;
@@ -866,15 +872,15 @@ a {
 
 .stage-caption b {
   display: block;
-  font-size: 20px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .stage-caption span {
   display: block;
-  margin-top: 4px;
-  font-size: 11px;
+  margin-top: 3px;
+  font-size: 10px;
   color: rgba(235, 247, 239, 0.72);
   letter-spacing: 0.08em;
 }
@@ -1801,9 +1807,7 @@ a {
     gap: 34px;
   }
 
-  .scan-frame,
-  .scan-frame img {
-    min-height: 420px;
+  .scan-frame {
     height: 420px;
   }
 

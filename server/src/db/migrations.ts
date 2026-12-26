@@ -210,6 +210,41 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 10,
+    name: '报告发送记录表(report_deliveries)',
+    up: () => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS report_deliveries (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          case_id INTEGER NOT NULL REFERENCES cases(id),
+          recipient TEXT NOT NULL,
+          subject TEXT NOT NULL DEFAULT '',
+          message TEXT NOT NULL DEFAULT '',
+          channel TEXT NOT NULL DEFAULT 'email',
+          status TEXT NOT NULL CHECK (status IN ('sent','simulated','failed')),
+          error_message TEXT NOT NULL DEFAULT '',
+          operator_id INTEGER NOT NULL,
+          operator_name TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_report_deliveries_case
+          ON report_deliveries(case_id, created_at DESC);
+      `);
+    },
+  },
+  {
+    version: 11,
+    name: 'report_deliveries.recipient_user_id(站内报告投递收件人)',
+    up: () => {
+      const cols = new Set(
+        (db.prepare('PRAGMA table_info(report_deliveries)').all() as Array<{ name: string }>).map((c) => c.name),
+      );
+      if (!cols.has('recipient_user_id')) {
+        db.exec('ALTER TABLE report_deliveries ADD COLUMN recipient_user_id INTEGER REFERENCES users(id)');
+      }
+    },
+  },
 ];
 
 /** 启动时执行:应用所有 version > user_version 的迁移 */

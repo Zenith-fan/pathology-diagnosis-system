@@ -24,6 +24,7 @@ import { Link } from 'react-router-dom';
 import { changePassword, deleteMe, me as apiMe, updateMe } from '../api/auth';
 import { fetchMyActivities } from '../api/users';
 import { useAuth } from '../stores/auth';
+import { replaceToken } from '../api/client';
 import { toast } from '../components/MessageBridge';
 import PageHero from '../components/PageHero';
 import { EVENT_COLOR, EVENT_LABEL, ROLE_COLOR } from '../constants';
@@ -124,9 +125,11 @@ export default function ProfilePage() {
   const savePassword = async (v: PwdFormValue) => {
     setSavingPwd(true);
     try {
-      await changePassword(v.oldPassword, v.newPassword);
+      const r = await changePassword(v.oldPassword, v.newPassword);
+      if (r.token) replaceToken(r.token); // 旧 token 已吊销，换新 token 后本设备保持登录
       pwdForm.resetFields();
-      toast().success('密码已更新，请牢记新密码');
+      toast().success('密码已更新，请牢记新密码（其他设备需重新登录）');
+      void reload(); // 刷新用户态，使通知 SSE 以新 token 重连
     } catch {
       // 错误提示已由 api/client 统一处理
     } finally {

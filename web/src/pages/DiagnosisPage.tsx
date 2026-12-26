@@ -6,7 +6,7 @@ import { fetchCases } from '../api/cases';
 import AiImageDiagnosisPanel from '../components/AiImageDiagnosisPanel';
 import PageHero from '../components/PageHero';
 import StatusTag from '../components/StatusTag';
-import { ageText } from '../constants';
+import { AI_IMAGE_MODEL_SCOPE, ageText, isBreastHistologyCase } from '../constants';
 import type { CaseRow } from '../types';
 
 const ACTIVE_STATUS = '待取材,待制片,待初诊,待审核,已签发';
@@ -25,7 +25,10 @@ export default function DiagnosisPage() {
         if (!alive) return;
         setCases(r.list);
         const wanted = Number(searchParams.get('caseId'));
-        const pick = r.list.find((c) => c.id === wanted) ?? r.list[0];
+        const pick =
+          r.list.find((c) => c.id === wanted) ??
+          r.list.find((c) => isBreastHistologyCase(c.body_site, c.specimen_type)) ??
+          r.list[0];
         if (pick) setCaseId(pick.id);
       })
       .catch(() => {})
@@ -50,7 +53,9 @@ export default function DiagnosisPage() {
 
   const options = cases.map((c) => ({
     value: c.id,
-    label: `${c.pathology_no} · ${c.patient_name} · ${c.body_site}`,
+    label: `${c.pathology_no} · ${c.patient_name} · ${c.body_site}${
+      isBreastHistologyCase(c.body_site, c.specimen_type) ? '' : '（AI 不适用）'
+    }`,
   }));
 
   return (
@@ -62,7 +67,7 @@ export default function DiagnosisPage() {
         extra={
           <>
             <Tag color="green" style={{ marginInlineEnd: 0 }}>
-              乳腺 H&E · 良恶性二分类
+              {AI_IMAGE_MODEL_SCOPE}
             </Tag>
             <Button icon={<PlusOutlined />} onClick={() => window.open('/cases/new', '_self')}>
               登记新病例
@@ -112,7 +117,12 @@ export default function DiagnosisPage() {
       </div>
 
       {selected ? (
-        <AiImageDiagnosisPanel caseId={selected.id} caseStatus={selected.status} />
+        <AiImageDiagnosisPanel
+          caseId={selected.id}
+          caseStatus={selected.status}
+          bodySite={selected.body_site}
+          specimenType={selected.specimen_type}
+        />
       ) : (
         <div className="diagnosis-empty">
           <div className="eyebrow" style={{ justifyContent: 'center' }}>

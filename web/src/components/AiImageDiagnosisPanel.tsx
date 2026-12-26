@@ -24,6 +24,7 @@ import {
   runAiImageInference,
 } from '../api/aiImage';
 import { toast } from './MessageBridge';
+import { AI_IMAGE_MODEL_SCOPE, isBreastHistologyCase } from '../constants';
 import { useAuth } from '../stores/auth';
 import { compressImage } from '../utils/image';
 import type { AiImageResult, AiImageReviewStatus, AiImageStatus, Status } from '../types';
@@ -136,6 +137,8 @@ function ResultBody({ r }: { r: AiImageResult }) {
 interface Props {
   caseId: number;
   caseStatus: Status;
+  bodySite: string;
+  specimenType: string;
 }
 
 /**
@@ -143,7 +146,7 @@ interface Props {
  * 上传单张 JPEG/PNG → 后端调用 model-service /api/v1/inference → 展示良恶性概率、
  * 模型来源、警告与免责声明，并将结果入库、由医师复核留痕。
  */
-export default function AiImageDiagnosisPanel({ caseId, caseStatus }: Props) {
+export default function AiImageDiagnosisPanel({ caseId, caseStatus, bodySite, specimenType }: Props) {
   const { user } = useAuth();
   const [status, setStatus] = useState<AiImageStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(true);
@@ -159,8 +162,10 @@ export default function AiImageDiagnosisPanel({ caseId, caseStatus }: Props) {
   const [reviewRemark, setReviewRemark] = useState('');
   const [reviewing, setReviewing] = useState(false);
 
+  const inScope = isBreastHistologyCase(bodySite, specimenType);
   const canUse =
     !!user && ['初检医师', '审核医师', '管理员'].includes(user.role) && caseStatus !== '已作废';
+  const canRun = canUse && inScope;
 
   const loadStatus = useCallback(async () => {
     setStatusLoading(true);
@@ -191,14 +196,18 @@ export default function AiImageDiagnosisPanel({ caseId, caseStatus }: Props) {
   }, [loadStatus, loadResults]);
 
   useEffect(() => {
-    // 切换病例时清空本地选图与本次结果
+    // 切换病例或适用范围变化时清空本地选图与本次结果
     setImage(null);
     setFileName('');
     setLatest(null);
     setDetail(null);
-  }, [caseId]);
+  }, [caseId, inScope]);
 
   const handleFile = async (file: File): Promise<boolean> => {
+    if (!inScope) {
+      toast().warning(`当前模型仅适用于${AI_IMAGE_MODEL_SCOPE}，该病例不在适用范围内`);
+      return false;
+    }
     if (!['image/jpeg', 'image/png'].includes(file.type)) {
       toast().error('仅支持 JPEG / PNG 图像');
       return false;
@@ -223,7 +232,7 @@ export default function AiImageDiagnosisPanel({ caseId, caseStatus }: Props) {
   };
 
   const run = async () => {
-    if (!image || running) return;
+    if (!image || running || !canRun) return;
     setRunning(true);
     try {
       const r = await runAiImageInference(caseId, image);
@@ -285,7 +294,7 @@ export default function AiImageDiagnosisPanel({ caseId, caseStatus }: Props) {
         <Space size={8} wrap>
           <ExperimentOutlined />
           <span>AI 图像辅助诊断</span>
-          <Tag color="green">乳腺 H&E 良恶性二分类</Tag>
+          <Tag color="green">{AI_IMAGE_MODEL_SCOPE}</Tag>
         </Space>
       }
       extra={
@@ -320,10 +329,22 @@ export default function AiImageDiagnosisPanel({ caseId, caseStatus }: Props) {
           style={{ marginBottom: 12 }}
           message={status.reachable ? 'AI 图像服务未就绪' : 'AI 图像服务不可达'}
           description={
-            status.reachable
-              ? `当前状态：${status.reason ?? '未知'}。请等待模型加载完成后刷新状态。`
-              : '请先启动 model-service（mock 模式即可联调），并检查服务端 MODEL_SERVICE_BASE_URL / MODEL_SERVICE_API_KEY 配置。'
+            status.reason === 'MODEL_TASK_MISMATCH'
+              ? '模型服务返回的任务类型与当前适用范围不匹配，请联系管理员部署 breast_histology_binary 模型。'
+              : status.reachable
+                ? `当前状态：${status.reason ?? '未知'}。请等待模型加载完成后刷新状态。`
+                : '请先启动 model-service（mock 模式即可联调），并检查服务端 MODEL_SERVICE_BASE_URL / MODEL_SERVICE_API_KEY 配置。'
           }
+        />
+      )}
+
+      {!inScope && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="当前病例不在 AI 模型适用范围内"
+          description={`本模型仅适用于${AI_IMAGE_MODEL_SCOPE}（乳腺 + 常规石蜡/冰冻切片）。细胞学、免疫组化及结肠、甲状腺等病例不可发起分析，历史结果仍可查看。`}
         />
       )}
 
@@ -343,7 +364,7 @@ export default function AiImageDiagnosisPanel({ caseId, caseStatus }: Props) {
           maxCount={1}
           showUploadList={false}
           multiple={false}
-          disabled={!canUse || running}
+          disabled={!canRun || running}
           beforeUpload={handleFile}
         >
           <p className="ant-upload-drag-icon">
@@ -390,7 +411,7 @@ export default function AiImageDiagnosisPanel({ caseId, caseStatus }: Props) {
             block
             icon={<ExperimentOutlined />}
             loading={running}
-            disabled={!image || !canUse || !status?.ready}
+            disabled={!image || !canRun || !status?.ready}
             onClick={() => void run()}
           >
             开始 AI 分析

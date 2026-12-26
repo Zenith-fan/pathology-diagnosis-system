@@ -55,7 +55,8 @@ export function updateMe(payload: {
   return put('/auth/me', payload);
 }
 
-export function changePassword(oldPassword: string, newPassword: string): Promise<{ message: string }> {
+/** 改密成功后服务端同时返回新 token（旧 token 已吊销），调用方需用 replaceToken 更新本地凭证 */
+export function changePassword(oldPassword: string, newPassword: string): Promise<{ message: string; token?: string }> {
   return put('/auth/password', { oldPassword, newPassword });
 }
 

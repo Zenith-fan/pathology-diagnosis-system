@@ -16,6 +16,7 @@ import statsRoutes from './routes/stats';
 import aiRoutes from './routes/ai';
 import aiImageRoutes from './routes/aiImage';
 import caseExtrasRoutes from './routes/caseExtras';
+import reportDeliveryRoutes from './routes/reportDelivery';
 import messagesRoutes from './routes/messages';
 import { uploadsDir } from './utils/imageStore';
 import { config } from './config';
@@ -95,6 +96,7 @@ app.use('/api/stats', statsRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/ai-image', aiImageRoutes);
 app.use('/api/cases', caseExtrasRoutes);
+app.use('/api/cases', reportDeliveryRoutes);
 app.use('/api/messages', messagesRoutes);
 app.use('/api', apiNotFound);
 

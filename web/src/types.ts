@@ -1,6 +1,14 @@
 // 领域类型唯一真源在 shared/src/domain(前后端共享),此处再导出保持引用稳定
 export type { Role, Status, SpecimenType, DiagnosisCategory, Action } from '@shared/domain';
-export type { User, Patient, CaseEvent, PageResult } from '@shared/domain';
+export type {
+  User,
+  Patient,
+  CaseEvent,
+  PageResult,
+  ReportDelivery,
+  ReportDeliveryStatus,
+  AutoReportDraftResult,
+} from '@shared/domain';
 
 import type { DiagnosisCategory, SpecimenType, Status, Role, CaseEvent, User } from '@shared/domain';
 

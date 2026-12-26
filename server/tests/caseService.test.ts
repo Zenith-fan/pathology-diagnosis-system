@@ -143,7 +143,7 @@ describe('deleteCase 删除病例', () => {
     deleteCase(id, admin, '登记错误');
 
     // 病例与关联数据全部清空
-    for (const t of ['cases', 'reports', 'case_events', 'specimens', 'ihc_results', 'report_versions']) {
+    for (const t of ['cases', 'reports', 'case_events', 'specimens', 'ihc_results', 'report_versions', 'report_deliveries']) {
       expect(db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE ${t === 'cases' ? 'id' : 'case_id'} = ?`).get(id)).toMatchObject({ n: 0 });
     }
     expect(db.prepare('SELECT COUNT(*) AS n FROM messages WHERE case_id = ?').get(id)).toMatchObject({ n: 0 });
