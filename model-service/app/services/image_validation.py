@@ -11,21 +11,6 @@ from app.core.errors import ServiceError
 from app.utils.hashing import sanitize_filename, sha256_hex
 
 CONTENT_TYPE_LIMIT_MESSAGE = "图片格式不受支持，仅接受 image/jpeg 和 image/png"
-UNSUITABLE_IMAGE_MESSAGE = (
-    "图片内容不像乳腺 H&E 染色病理切片（未检测到足够的粉红/紫红染色区域），"
-    "已拒绝分析。请上传高倍镜下的代表性 H&E 切片视野，不要上传照片、截图或文档图片。"
-)
-
-# H&E 颜色特征启发式：缩略到 160px 后统计“染色像素”占比。
-#   伊红（细胞质/间质，粉红）   色相 0–28° 与 327–360°
-#   苏木精（细胞核，蓝紫）      色相 223–303°
-# 黑白文字截图、风景照（绿/蓝为主）、图表等几乎不含这两种色调，占比接近 0；
-# 真实 H&E 切片（含较苍白的脂肪/纤维组织）占比通常 ≥ 3%。
-STAIN_ANALYSIS_MAX_DIMENSION = 160
-STAIN_MIN_SATURATION = 12  # 约 0.05，允许较苍白的染色
-STAIN_MIN_VALUE = 64  # 约 0.25，排除黑色文字/纯黑像素
-EOSIN_HUE_RANGES = ((0, 20), (232, 255))
-HEMATOXYLIN_HUE_RANGE = (158, 215)
 ALLOWED_DECLARED_CONTENT_TYPES = frozenset({"image/jpeg", "image/png"})
 PIL_FORMAT_TO_CONTENT_TYPE = {
     "JPEG": "image/jpeg",
@@ -43,49 +28,104 @@ class ValidatedImage:
     height: int
     sha256: str
 
+UNSUITABLE_IMAGE_MESSAGE = (
+    "图片内容不像乳腺 H&E 染色病理切片（未检测到足够的粉红/紫红染色区域），"
+    "已拒绝分析。请上传高倍镜下的代表性 H&E 切片视野，不要上传照片、截图或文档图片。"
+)
+TEXT_LIKE_IMAGE_MESSAGE = (
+    "图片内容像文字截图或文档扫描件（检测到大量灰黑色文字像素），不是 H&E 染色病理切片，"
+    "已拒绝分析。请上传高倍镜下的代表性 H&E 切片视野。"
+)
 
-def estimate_he_stain_ratio(image: Image.Image) -> float:
-    """Return the fraction of pixels whose colour looks like H&E stain (eosin / hematoxylin)."""
+# H&E 颜色特征启发式：缩略到 160px 后统计“染色像素”占比。
+#   伊红（细胞质/间质，粉红）   色相 0–28° 与 327–360°
+#   苏木精（细胞核，蓝紫）      色相 223–303°
+# 黑白文字截图、风景照（绿/蓝为主）、图表等几乎不含这两种色调，占比接近 0；
+# 真实 H&E 切片（含较苍白的脂肪/纤维组织）占比通常 ≥ 3%。
+STAIN_ANALYSIS_MAX_DIMENSION = 160
+STAIN_MIN_SATURATION = 12  # 约 0.05，允许较苍白的染色
+STAIN_MIN_VALUE = 64  # 约 0.25，排除黑色文字/纯黑像素
+EOSIN_HUE_RANGES = ((0, 20), (232, 255))
+HEMATOXYLIN_HUE_RANGE = (158, 215)
+# “墨迹”像素：低饱和 + 较暗（灰/黑文字、黑色背景）。H&E 中的深色像素是紫红色细胞核，
+# 饱和度高，不会被计入；文字截图/文档扫描件（含彩色纸张底色）则含有大量此类像素。
+INK_MAX_SATURATION = 38  # 约 0.15
+INK_MAX_VALUE = 140  # 约 0.55
 
+
+@dataclass(frozen=True)
+class ColourProfile:
+    """H&E 染色像素占比 与 灰黑墨迹像素占比（均在 160px 缩略图上统计）。"""
+
+    stain_ratio: float
+    ink_ratio: float
+
+
+def analyse_image_colours(image: Image.Image) -> ColourProfile:
     with image.copy() as sample:
         sample.thumbnail((STAIN_ANALYSIS_MAX_DIMENSION, STAIN_ANALYSIS_MAX_DIMENSION))
         pixels = sample.convert("HSV").load()
         width, height = sample.size
         total = width * height
         stained = 0
+        ink = 0
         for y in range(height):
             for x in range(width):
                 hue, saturation, value = pixels[x, y]
+                if saturation < INK_MAX_SATURATION and value < INK_MAX_VALUE:
+                    ink += 1
                 if saturation < STAIN_MIN_SATURATION or value < STAIN_MIN_VALUE:
                     continue
                 is_eosin = any(low <= hue <= high for low, high in EOSIN_HUE_RANGES)
                 is_hematoxylin = HEMATOXYLIN_HUE_RANGE[0] <= hue <= HEMATOXYLIN_HUE_RANGE[1]
                 if is_eosin or is_hematoxylin:
                     stained += 1
-    return stained / total if total else 0.0
+    return ColourProfile(
+        stain_ratio=stained / total if total else 0.0,
+        ink_ratio=ink / total if total else 0.0,
+    )
 
 
-def assert_image_looks_like_he_stain(image: Image.Image, settings: Settings) -> float:
+def estimate_he_stain_ratio(image: Image.Image) -> float:
+    """Return the fraction of pixels whose colour looks like H&E stain (eosin / hematoxylin)."""
+
+    return analyse_image_colours(image).stain_ratio
+
+
+def assert_image_looks_like_he_stain(image: Image.Image, settings: Settings) -> ColourProfile:
     """Reject obvious non-pathology images (text screenshots, photos, charts).
 
-    This is a cheap colour heuristic, not a tissue classifier: it only catches
-    images that contain essentially no H&E stain colours. Case-level scope checks
-    (breast + routine/frozen specimen) remain the responsibility of the business
-    server. Set HE_MIN_STAIN_RATIO=0 to disable.
+    Two cheap colour heuristics, not a tissue classifier:
+    1. stain ratio  — almost no eosin/hematoxylin colours → text on white, photos, charts;
+    2. ink ratio    — many unsaturated dark pixels → text/document scans, even on tinted paper.
+    Case-level scope checks (breast + routine/frozen specimen) remain the responsibility of the
+    business server. Set HE_MIN_STAIN_RATIO=0 / HE_MAX_INK_RATIO=1 to disable either check.
     """
 
-    ratio = estimate_he_stain_ratio(image)
-    if settings.he_min_stain_ratio > 0 and ratio < settings.he_min_stain_ratio:
+    profile = analyse_image_colours(image)
+    if settings.he_min_stain_ratio > 0 and profile.stain_ratio < settings.he_min_stain_ratio:
         raise ServiceError(
             status_code=422,
             code="UNSUITABLE_IMAGE",
             message=UNSUITABLE_IMAGE_MESSAGE,
             details={
-                "stain_ratio": round(ratio, 4),
+                "reason": "no_he_stain",
+                "stain_ratio": round(profile.stain_ratio, 4),
                 "min_stain_ratio": settings.he_min_stain_ratio,
             },
         )
-    return ratio
+    if settings.he_max_ink_ratio < 1 and profile.ink_ratio > settings.he_max_ink_ratio:
+        raise ServiceError(
+            status_code=422,
+            code="UNSUITABLE_IMAGE",
+            message=TEXT_LIKE_IMAGE_MESSAGE,
+            details={
+                "reason": "text_like",
+                "ink_ratio": round(profile.ink_ratio, 4),
+                "max_ink_ratio": settings.he_max_ink_ratio,
+            },
+        )
+    return profile
 
 
 def validate_image_bytes(

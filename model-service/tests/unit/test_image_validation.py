@@ -136,3 +136,25 @@ def test_content_check_can_be_disabled() -> None:
     )
     validated.image.close()
 
+
+
+def test_text_screenshot_on_tinted_paper_is_rejected() -> None:
+    """粉纸底色的 PDF 文字截图染色占比很高，但含大量灰黑墨迹像素，仍应被拦截。"""
+    image = Image.new("RGB", (640, 480), color=(232, 205, 196))
+    draw = ImageDraw.Draw(image)
+    for y in range(30, 450, 24):
+        for x in range(40, 600, 18):
+            draw.rectangle((x, y, x + 10, y + 10), fill=(40, 40, 40))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+
+    with pytest.raises(ServiceError) as raised:
+        validate_image_bytes(
+            buffer.getvalue(),
+            declared_content_type="image/png",
+            filename="page.png",
+            settings=build_test_settings(),
+        )
+    assert raised.value.code == "UNSUITABLE_IMAGE"
+    assert raised.value.details["reason"] == "text_like"
+    assert raised.value.details["ink_ratio"] > 0.035
