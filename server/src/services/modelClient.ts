@@ -124,6 +124,7 @@ function errorFrom(raw: RawResponse): ModelServiceError {
     'UNSUPPORTED_IMAGE_TYPE',
     'IMAGE_TOO_LARGE',
     'INVALID_IMAGE',
+    'UNSUITABLE_IMAGE',
     'MODEL_NOT_READY',
     'INFERENCE_FAILED',
     'INTERNAL_ERROR',
