@@ -1,0 +1,16 @@
+[Unit]
+Description=Pathology diagnosis system server (Express 5 + SQLite)
+After=network.target pathology-model.service
+Wants=pathology-model.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/pathology/server
+ExecStart=/opt/pathology/server/node_modules/.bin/tsx src/index.ts
+Environment=NODE_ENV=production
+Restart=always
+RestartSec=3
+# 数据目录 /opt/pathology/server/data 由 server/.env 的 DATA_DIR 指定,备份/升级时保留
+
+[Install]
+WantedBy=multi-user.target

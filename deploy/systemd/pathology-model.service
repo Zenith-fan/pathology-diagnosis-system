@@ -1,0 +1,14 @@
+[Unit]
+Description=Pathology model-service (FastAPI, baseline ResNet50)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/pathology/model-service
+ExecStart=/opt/pathology/model-service/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=3
+# 仅监听本机 127.0.0.1,由后端 server 通过内网调用,不直接暴露公网
+
+[Install]
+WantedBy=multi-user.target
