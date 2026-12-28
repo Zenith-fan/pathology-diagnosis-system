@@ -44,7 +44,18 @@ log "4/7 安装 Python 依赖(model-service)"
 python3 -m venv "$APP_DIR/model-service/.venv"
 "$APP_DIR/model-service/.venv/bin/pip" install -q -U pip -i "$PY_MIRROR"
 # requirements.txt 内 torch 走 download.pytorch.org 的 cpu 源,其余包走阿里云镜像
-"$APP_DIR/model-service/.venv/bin/pip" install -r "$APP_DIR/model-service/requirements.txt" -i "$PY_MIRROR" --extra-index-url https://download.pytorch.org/whl/cpu
+"$APP_DIR/model-service/.venv/bin/pip" install -r "$APP_DIR/model-service/requirements.txt" -i "$PY_MIRROR" --extra-index-url https://download.pytorch.org/whl/cpu || true
+# 官方源在国内常连不上:若 torch 未装上,改为 curl 断点续传下载 cpu wheel 后本地安装
+VENV_PY="$APP_DIR/model-service/.venv/bin/python"
+if ! "$VENV_PY" -c "import torch" 2>/dev/null; then
+  log "torch 未安装成功,改用 curl 直接下载 wheel"
+  TORCH_WHL="torch-2.14.1+cpu-cp310-cp310-manylinux_2_28_x86_64.whl"
+  TV_WHL="torchvision-0.29.2+cpu-py3-none-manylinux_2_28_x86_64.whl"
+  curl -L -C - --retry 5 -o "/tmp/$TORCH_WHL" "https://download.pytorch.org/whl/cpu/$TORCH_WHL"
+  curl -L -C - --retry 5 -o "/tmp/$TV_WHL" "https://download.pytorch.org/whl/cpu/$TV_WHL"
+  "$APP_DIR/model-service/.venv/bin/pip" install -i "$PY_MIRROR" "/tmp/$TORCH_WHL" "/tmp/$TV_WHL"
+fi
+"$VENV_PY" -c "import torch, torchvision, fastapi" || { echo "错误: Python 依赖安装不完整"; exit 1; }
 
 log "5/7 生成生产环境配置(.env)"
 if [ ! -f "$APP_DIR/model-service/.env" ]; then
@@ -77,7 +88,7 @@ cp "$APP_DIR/deploy/systemd/pathology-model.service" /etc/systemd/system/
 cp "$APP_DIR/deploy/systemd/pathology-server.service" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now pathology-model pathology-server
-sleep 3
+sleep 10   # 模型加载 torch + 权重需要数秒
 
 log "7/7 配置 nginx"
 cp "$APP_DIR/deploy/nginx/pathology.conf" /etc/nginx/conf.d/pathology.conf
@@ -88,7 +99,7 @@ log "部署完成,服务状态:"
 systemctl --no-pager status pathology-model pathology-server nginx | grep -E "Active|●" || true
 echo
 echo "后端健康检查:   $(curl -s http://127.0.0.1:3001/api/health || echo 失败)"
-echo "模型服务健康检查: $(curl -s http://127.0.0.1:8000/health || echo 失败)"
+echo "模型服务健康检查: $(curl -s http://127.0.0.1:8000/readyz || echo 失败)"
 echo
 echo "浏览器访问: http://${PUBLIC_HOST:-公网IP}"
 echo "查看日志: journalctl -u pathology-server -f   /   journalctl -u pathology-model -f"
