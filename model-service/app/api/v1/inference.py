@@ -78,7 +78,7 @@ def model_info(request: Request) -> ModelInfoResponse:
         401: {"description": "服务认证失败"},
         413: {"description": "文件或像素数超过限制"},
         415: {"description": "图片类型不受支持"},
-        422: {"description": "图片无法解码"},
+        422: {"description": "图片无法解码 / 图片内容不是 H&E 病理切片（UNSUITABLE_IMAGE）"},
         500: {"description": "模型推理失败"},
         503: {"description": "模型尚未就绪"},
     },

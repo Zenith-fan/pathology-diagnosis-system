@@ -11,6 +11,21 @@ from app.core.errors import ServiceError
 from app.utils.hashing import sanitize_filename, sha256_hex
 
 CONTENT_TYPE_LIMIT_MESSAGE = "图片格式不受支持，仅接受 image/jpeg 和 image/png"
+UNSUITABLE_IMAGE_MESSAGE = (
+    "图片内容不像乳腺 H&E 染色病理切片（未检测到足够的粉红/紫红染色区域），"
+    "已拒绝分析。请上传高倍镜下的代表性 H&E 切片视野，不要上传照片、截图或文档图片。"
+)
+
+# H&E 颜色特征启发式：缩略到 160px 后统计“染色像素”占比。
+#   伊红（细胞质/间质，粉红）   色相 0–28° 与 327–360°
+#   苏木精（细胞核，蓝紫）      色相 223–303°
+# 黑白文字截图、风景照（绿/蓝为主）、图表等几乎不含这两种色调，占比接近 0；
+# 真实 H&E 切片（含较苍白的脂肪/纤维组织）占比通常 ≥ 3%。
+STAIN_ANALYSIS_MAX_DIMENSION = 160
+STAIN_MIN_SATURATION = 12  # 约 0.05，允许较苍白的染色
+STAIN_MIN_VALUE = 64  # 约 0.25，排除黑色文字/纯黑像素
+EOSIN_HUE_RANGES = ((0, 20), (232, 255))
+HEMATOXYLIN_HUE_RANGE = (158, 215)
 ALLOWED_DECLARED_CONTENT_TYPES = frozenset({"image/jpeg", "image/png"})
 PIL_FORMAT_TO_CONTENT_TYPE = {
     "JPEG": "image/jpeg",
@@ -27,6 +42,50 @@ class ValidatedImage:
     width: int
     height: int
     sha256: str
+
+
+def estimate_he_stain_ratio(image: Image.Image) -> float:
+    """Return the fraction of pixels whose colour looks like H&E stain (eosin / hematoxylin)."""
+
+    with image.copy() as sample:
+        sample.thumbnail((STAIN_ANALYSIS_MAX_DIMENSION, STAIN_ANALYSIS_MAX_DIMENSION))
+        pixels = sample.convert("HSV").load()
+        width, height = sample.size
+        total = width * height
+        stained = 0
+        for y in range(height):
+            for x in range(width):
+                hue, saturation, value = pixels[x, y]
+                if saturation < STAIN_MIN_SATURATION or value < STAIN_MIN_VALUE:
+                    continue
+                is_eosin = any(low <= hue <= high for low, high in EOSIN_HUE_RANGES)
+                is_hematoxylin = HEMATOXYLIN_HUE_RANGE[0] <= hue <= HEMATOXYLIN_HUE_RANGE[1]
+                if is_eosin or is_hematoxylin:
+                    stained += 1
+    return stained / total if total else 0.0
+
+
+def assert_image_looks_like_he_stain(image: Image.Image, settings: Settings) -> float:
+    """Reject obvious non-pathology images (text screenshots, photos, charts).
+
+    This is a cheap colour heuristic, not a tissue classifier: it only catches
+    images that contain essentially no H&E stain colours. Case-level scope checks
+    (breast + routine/frozen specimen) remain the responsibility of the business
+    server. Set HE_MIN_STAIN_RATIO=0 to disable.
+    """
+
+    ratio = estimate_he_stain_ratio(image)
+    if settings.he_min_stain_ratio > 0 and ratio < settings.he_min_stain_ratio:
+        raise ServiceError(
+            status_code=422,
+            code="UNSUITABLE_IMAGE",
+            message=UNSUITABLE_IMAGE_MESSAGE,
+            details={
+                "stain_ratio": round(ratio, 4),
+                "min_stain_ratio": settings.he_min_stain_ratio,
+            },
+        )
+    return ratio
 
 
 def validate_image_bytes(
@@ -120,6 +179,8 @@ def validate_image_bytes(
             code="INVALID_IMAGE",
             message="图片无法解码或文件已损坏",
         ) from exc
+
+    assert_image_looks_like_he_stain(rgb_image, settings)
 
     return ValidatedImage(
         image=rgb_image,

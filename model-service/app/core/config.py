@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     max_upload_bytes: int = Field(default=10_485_760, gt=0)
     max_pixels: int = Field(default=20_000_000, gt=0)
     min_dimension: int = Field(default=32, gt=0)
+    he_min_stain_ratio: float = Field(default=0.03, ge=0.0, le=1.0)
     docs_enabled: bool = True
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 

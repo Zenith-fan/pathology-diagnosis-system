@@ -372,7 +372,7 @@ export default function AiImageDiagnosisPanel({ caseId, caseStatus, bodySite, sp
           </p>
           <p className="ant-upload-text">点击或拖拽病理图像到此区域</p>
           <p className="ant-upload-hint">
-            支持 JPEG / PNG，建议使用高倍镜下的代表性视野；上传前自动压缩至最长边 1280px。请勿上传含患者身份信息的图片。
+            仅支持乳腺 H&E 切片图像（JPEG / PNG），建议使用高倍镜下的代表性视野；文字截图、照片等非病理图片会被自动拦截。上传前自动压缩至最长边 1280px。请勿上传含患者身份信息的图片。
           </p>
         </Upload.Dragger>
 

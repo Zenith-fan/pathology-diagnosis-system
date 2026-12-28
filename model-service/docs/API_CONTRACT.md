@@ -237,6 +237,7 @@ Content-Type: multipart/form-data
 | `UNSUPPORTED_IMAGE_TYPE` | 415 | MIME 不是 JPEG/PNG |
 | `IMAGE_TOO_LARGE` | 413 | 文件大小或像素数超限 |
 | `INVALID_IMAGE` | 422 | 损坏、无法解码、MIME 与实际格式不一致、尺寸过小 |
+| `UNSUITABLE_IMAGE` | 422 | 图像内容校验未通过：图片中几乎不含 H&E 染色区域（文字截图、照片、图表等），`details.stain_ratio` 为检测到的染色像素占比。v1.1 新增，业务侧按 422 + 上游 message 提示即可 |
 | `MODEL_NOT_READY` | 503 | 模型未加载完成 |
 | `INFERENCE_FAILED` | 500 | 模型执行失败或输出不符合契约 |
 | `INTERNAL_ERROR` | 500 | 未捕获服务错误 |

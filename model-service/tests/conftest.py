@@ -33,10 +33,14 @@ def build_test_settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, **values)
 
 
-def make_png(width: int = 96, height: int = 96, color: tuple[int, int, int] = (220, 210, 230)) -> bytes:
+def make_png(width: int = 96, height: int = 96, color: tuple[int, int, int] = (235, 190, 205)) -> bytes:
     image = Image.new("RGB", (width, height), color=color)
     draw = ImageDraw.Draw(image)
-    draw.rectangle((12, 12, width - 12, height - 12), outline=(70, 45, 100), width=2)
+    draw.rectangle((12, 12, width - 12, height - 12), outline=(90, 50, 120), width=2)
+    # 模拟细胞核（蓝紫色），使测试图片通过 H&E 颜色特征校验
+    for cx in range(24, width - 12, 16):
+        for cy in range(24, height - 12, 16):
+            draw.ellipse((cx, cy, cx + 6, cy + 6), fill=(95, 55, 130))
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     return buffer.getvalue()
