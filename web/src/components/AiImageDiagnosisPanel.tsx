@@ -164,7 +164,7 @@ export default function AiImageDiagnosisPanel({ caseId, caseStatus, bodySite, sp
 
   const inScope = isBreastHistologyCase(bodySite, specimenType);
   const canUse =
-    !!user && ['初检医师', '审核医师', '管理员'].includes(user.role) && caseStatus !== '已作废';
+    !!user && ['初检医师', '审核医师', '管理员'].includes(user.role) && !['已作废', '已签发'].includes(caseStatus);
   const canRun = canUse && inScope;
 
   const loadStatus = useCallback(async () => {
@@ -353,8 +353,14 @@ export default function AiImageDiagnosisPanel({ caseId, caseStatus, bodySite, sp
           type="info"
           showIcon
           style={{ marginBottom: 12 }}
-          message={caseStatus === '已作废' ? '已作废病例不可发起 AI 图像分析' : '当前角色不可发起 AI 图像分析'}
-          description="仅初检医师、审核医师与管理员可发起分析；历史结果仍可查看。"
+          message={
+            caseStatus === '已作废'
+              ? '已作废病例不可发起 AI 图像分析'
+              : caseStatus === '已签发'
+                ? '报告已签发的病例不可再发起 AI 图像分析'
+                : '当前角色不可发起 AI 图像分析'
+          }
+          description="仅初检医师、审核医师与管理员可对未签发、未作废的病例发起分析；历史结果仍可查看。"
         />
       )}
 

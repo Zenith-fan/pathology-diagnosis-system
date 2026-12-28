@@ -296,6 +296,7 @@ export async function runAiImageInference(
     | undefined;
   if (!caseRow) throw new AppError(404, '病例不存在');
   if (caseRow.status === '已作废') throw new AppError(409, '已作废病例不能执行 AI 图像辅助诊断');
+  if (caseRow.status === '已签发') throw new AppError(409, '报告已签发的病例不能再发起 AI 图像辅助诊断，仅可查看历史分析记录');
   if (!isBreastHistologyCase(caseRow.body_site, caseRow.specimen_type)) {
     throw new AppError(
       409,

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db } from './index';
-import { seed } from './seed';
+import { seed, ensureAiDemoCases } from './seed';
 import { runMigrations } from './migrations';
 import { migrateReportsImagesToFiles } from '../utils/imageStore';
 
@@ -19,6 +19,9 @@ export function initDb(): void {
   runMigrations();
   const n = (db.prepare('SELECT COUNT(*) AS n FROM cases').get() as { n: number }).n;
   if (n === 0) seed();
+  // 幂等补充乳腺 AI 演示病例（老库也补齐，便于演示 AI 图像分析）
+  const addedAiCases = ensureAiDemoCases();
+  if (addedAiCases > 0) console.log(`已补充 ${addedAiCases} 例乳腺 AI 演示病例。`);
   // 内嵌 dataURL 图片迁移落盘(幂等;置于 seed 之后,首次建库的种子图片同轮即落盘)
   migrateReportsImagesToFiles();
 }

@@ -308,6 +308,80 @@ const CASES: SeedCase[] = [
   },
 ];
 
+/**
+ * 乳腺 AI 演示病例：取材部位为乳腺且为常规石蜡/冰冻切片，均处于未签发状态，
+ * 可直接在「智能诊断」中上传 H&E 图像做 AI 分析；以 visit_no 作为幂等键，
+ * 由 ensureAiDemoCases() 在老库上补充写入。
+ */
+const AI_DEMO_CASES: SeedCase[] = [
+  {
+    patient: 7, visit: '住院', visitNo: 'Z2026AI01', dept: '甲乳外科', doctor: '周建华',
+    type: '常规石蜡', site: '右乳外上象限肿块', count: 2, clinical: '右乳占位（BI-RADS 4B）',
+    status: '待初诊', received: '2026-08-21 09:40',
+  },
+  {
+    patient: 13, visit: '门诊', visitNo: 'M2026AI01', dept: '甲乳外科', doctor: '周建华',
+    type: '常规石蜡', site: '左乳穿刺组织', count: 4, clinical: '左乳结节（BI-RADS 4A）',
+    status: '待初诊', received: '2026-08-21 10:25',
+  },
+  {
+    patient: 15, visit: '住院', visitNo: 'Z2026AI02', dept: '甲乳外科', doctor: '周建华',
+    type: '冰冻切片', site: '右乳肿物（术中冰冻）', count: 1, clinical: '右乳占位',
+    status: '待初诊', received: '2026-08-22 11:10',
+  },
+  {
+    patient: 23, visit: '门诊', visitNo: 'M2026AI02', dept: '甲乳外科', doctor: '周建华',
+    type: '常规石蜡', site: '左乳晕后方结节', count: 1, clinical: '左乳结节（BI-RADS 3）',
+    status: '待审核', received: '2026-08-22 15:30',
+    report: {
+      gross: '灰白色结节1个，体积1.8cm×1.5cm×1.2cm，切面灰白、实性、质韧，边界清楚，有包膜。',
+      micro: '肿瘤由增生的腺体和间质组成，腺体受挤压呈裂隙状，间质纤维组织增生，细胞无异型，核分裂象少见，边缘有完整纤维性包膜。',
+      diagnosis: '(左乳)纤维腺瘤，肿物大小1.8cm×1.5cm×1.2cm，建议随访复查。',
+      category: '良性',
+    },
+  },
+];
+
+/** 为已有数据库补充乳腺 AI 演示病例（幂等：按 visit_no 判断是否已存在），返回新增例数。 */
+export function ensureAiDemoCases(): number {
+  const findOperator = db.prepare(
+    'SELECT id, name, role FROM users WHERE name = ? OR role = ? ORDER BY (name = ?) DESC, id LIMIT 1',
+  );
+  const operator = (name: string, role: string): Operator => {
+    const row = findOperator.get(name, role, name) as { id: number; name: string; role: string } | undefined;
+    if (!row) throw new Error(`缺少${role}账号，无法补充乳腺 AI 演示病例`);
+    return { id: row.id, name: row.name, role: row.role };
+  };
+  const ops: SeedOperators = {
+    tech: operator('王技师', '技师'),
+    firstDoc: operator('陈初检', '初检医师'),
+    reviewer: operator('林审核', '审核医师'),
+  };
+  const exists = db.prepare('SELECT COUNT(*) AS n FROM cases WHERE visit_no = ?');
+  const findPatient = db.prepare('SELECT id FROM patients WHERE name = ? AND gender = ? ORDER BY id LIMIT 1');
+  const insertPatient = db.prepare(
+    'INSERT INTO patients (name, gender, age, age_unit, created_at) VALUES (?, ?, ?, ?, ?)',
+  );
+  const maxNo = db.prepare(
+    'SELECT MAX(CAST(SUBSTR(pathology_no, 6) AS INTEGER)) AS n FROM cases WHERE pathology_no LIKE ?',
+  );
+  let added = 0;
+  db.transaction((): void => {
+    for (const spec of AI_DEMO_CASES) {
+      if ((exists.get(spec.visitNo) as { n: number }).n > 0) continue;
+      const year = spec.received.slice(0, 4);
+      const max = (maxNo.get(`${year}-%`) as { n: number | null }).n ?? 0;
+      const p = PATIENTS[spec.patient - 1];
+      const found = findPatient.get(p.name, p.gender) as { id: number } | undefined;
+      const patientId =
+        found?.id ?? Number(insertPatient.run(p.name, p.gender, p.age, p.age_unit ?? '岁', fmtDateTime()).lastInsertRowid);
+      insertSeedCase(spec, `${year}-${String(max + 1).padStart(5, '0')}`, patientId, ops);
+      added += 1;
+    }
+  })();
+  return added;
+}
+
 /* ---------------------------------------------------------------- 写入逻辑 */
 
 interface Operator {
@@ -323,28 +397,14 @@ function shift(base: string, days: number, hours: number, minutes = 0): string {
   return fmtDateTime(d);
 }
 
-export function seed(): void {
-  const userCreatedAt = '2026-01-01 08:00:00';
-  const insertUser = db.prepare(
-    'INSERT INTO users (username, password, name, role, must_change_pw, created_at) VALUES (?, ?, ?, ?, 1, ?)',
-  );
-  const ids = new Map<string, number>();
-  USERS.forEach((u) => {
-    // 演示弱口令 123456:标记首登强制改密(must_change_pw=1,登录后弹改密框)
-    const info = insertUser.run(u.username, hashPassword('123456'), u.name, u.role, userCreatedAt);
-    ids.set(u.name, Number(info.lastInsertRowid));
-  });
-  const tech: Operator = { id: ids.get('王技师')!, name: '王技师', role: '技师' };
-  const firstDoc: Operator = { id: ids.get('陈初检')!, name: '陈初检', role: '初检医师' };
-  const reviewer: Operator = { id: ids.get('林审核')!, name: '林审核', role: '审核医师' };
+interface SeedOperators {
+  tech: Operator;
+  firstDoc: Operator;
+  reviewer: Operator;
+}
 
-  const insertPatient = db.prepare(
-    'INSERT INTO patients (name, gender, age, age_unit, created_at) VALUES (?, ?, ?, ?, ?)',
-  );
-  const patientIds = PATIENTS.map((p) =>
-    Number(insertPatient.run(p.name, p.gender, p.age, p.age_unit ?? '岁', userCreatedAt).lastInsertRowid),
-  );
-
+/** 按种子规格写入一例送检（含报告与事件链）；首次建库与补充演示病例共用。 */
+function insertSeedCase(spec: SeedCase, pathologyNo: string, patientId: number, ops: SeedOperators): void {
   const insertCase = db.prepare(
     `INSERT INTO cases (pathology_no, patient_id, visit_type, visit_no, department, submitting_doctor,
        specimen_type, body_site, specimen_count, clinical_diagnosis, status, received_at, created_at, updated_at)
@@ -361,11 +421,10 @@ export function seed(): void {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
 
-  CASES.forEach((spec, i) => {
-    const pathologyNo = `2026-${String(i + 1).padStart(5, '0')}`;
-    const info = insertCase.run(
+  const { tech, firstDoc, reviewer } = ops;
+  const info = insertCase.run(
       pathologyNo,
-      patientIds[spec.patient - 1],
+      patientId,
       spec.visit,
       spec.visitNo,
       spec.dept,
@@ -475,7 +534,38 @@ export function seed(): void {
     );
     events.forEach(([a, f, t, op, rm, at]) => insertEvent.run(caseId, a, f, t, op.id, op.name, op.role, rm, at));
     db.prepare('UPDATE cases SET updated_at = ? WHERE id = ?').run(reviewedAt ?? lastAt, caseId);
+}
+
+export function seed(): void {
+  const userCreatedAt = '2026-01-01 08:00:00';
+  const insertUser = db.prepare(
+    'INSERT INTO users (username, password, name, role, must_change_pw, created_at) VALUES (?, ?, ?, ?, 1, ?)',
+  );
+  const ids = new Map<string, number>();
+  USERS.forEach((u) => {
+    // 演示弱口令 123456:标记首登强制改密(must_change_pw=1,登录后弹改密框)
+    const info = insertUser.run(u.username, hashPassword('123456'), u.name, u.role, userCreatedAt);
+    ids.set(u.name, Number(info.lastInsertRowid));
   });
+  const tech: Operator = { id: ids.get('王技师')!, name: '王技师', role: '技师' };
+  const firstDoc: Operator = { id: ids.get('陈初检')!, name: '陈初检', role: '初检医师' };
+  const reviewer: Operator = { id: ids.get('林审核')!, name: '林审核', role: '审核医师' };
+
+  const insertPatient = db.prepare(
+    'INSERT INTO patients (name, gender, age, age_unit, created_at) VALUES (?, ?, ?, ?, ?)',
+  );
+  const patientIds = PATIENTS.map((p) =>
+    Number(insertPatient.run(p.name, p.gender, p.age, p.age_unit ?? '岁', userCreatedAt).lastInsertRowid),
+  );
+
+  CASES.forEach((spec, i) => {
+    insertSeedCase(spec, `2026-${String(i + 1).padStart(5, '0')}`, patientIds[spec.patient - 1], {
+      tech,
+      firstDoc,
+      reviewer,
+    });
+  });
+
 
   console.log(`演示数据已写入：${USERS.length} 个账号、${PATIENTS.length} 名患者、${CASES.length} 例送检。`);
 }
